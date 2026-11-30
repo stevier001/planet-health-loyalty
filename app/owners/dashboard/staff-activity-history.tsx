@@ -44,7 +44,11 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: "14px",
     padding: "25px",
     marginBottom: "45px",
+    boxSizing: "border-box",
+    minWidth: 0,
+    width: "100%",
   },
+
   eyebrow: {
     color: "#398900",
     fontSize: "11px",
@@ -52,64 +56,89 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "2px",
     margin: "0 0 9px",
   },
+
   heading: {
     fontSize: "clamp(23px, 4vw, 34px)",
     fontWeight: 950,
     letterSpacing: "-1px",
     margin: "0 0 9px",
   },
+
   description: {
     color: "#666",
     fontSize: "13px",
     lineHeight: 1.6,
     margin: "0 0 24px",
   },
+
   summaryGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
     gap: "10px",
     marginBottom: "22px",
+    minWidth: 0,
   },
+
   summaryCard: {
     background: "#111",
     color: "#fff",
     borderRadius: "9px",
     padding: "17px",
+    minWidth: 0,
+    boxSizing: "border-box",
   },
+
   summaryLabel: {
     color: "#B4FF00",
     fontSize: "10px",
     fontWeight: 900,
     letterSpacing: "1px",
   },
+
   summaryValue: {
     fontSize: "27px",
     fontWeight: 950,
     marginTop: "9px",
+    overflowWrap: "anywhere",
   },
+
+  // RESPONSIVE FILTER CONTAINER
   filters: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+    gridTemplateColumns:
+      "repeat(auto-fit, minmax(min(100%, 180px), 1fr))",
     gap: "12px",
     marginBottom: "18px",
     padding: "17px",
     background: "#f5f5f2",
     borderRadius: "9px",
+    width: "100%",
+    boxSizing: "border-box",
+    minWidth: 0,
   },
+
   field: {
     display: "flex",
     flexDirection: "column",
     gap: "6px",
     minWidth: 0,
+    width: "100%",
+    boxSizing: "border-box",
   },
+
   label: {
     fontSize: "10px",
     fontWeight: 900,
     letterSpacing: "1px",
     color: "#555",
   },
+
+  // RESPONSIVE INPUTS INCLUDING MOBILE DATE FIELDS
   input: {
     width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
+    display: "block",
     boxSizing: "border-box",
     minHeight: "42px",
     padding: "10px",
@@ -119,8 +148,12 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#111",
     fontSize: "12px",
   },
+
   select: {
     width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
+    display: "block",
     boxSizing: "border-box",
     minHeight: "42px",
     padding: "10px 38px 10px 12px",
@@ -138,6 +171,7 @@ const styles: Record<string, React.CSSProperties> = {
     WebkitAppearance: "none",
     cursor: "pointer",
   },
+
   toolbar: {
     display: "flex",
     justifyContent: "space-between",
@@ -146,11 +180,13 @@ const styles: Record<string, React.CSSProperties> = {
     flexWrap: "wrap",
     marginBottom: "12px",
   },
+
   count: {
     fontSize: "11px",
     color: "#666",
     fontWeight: 800,
   },
+
   button: {
     background: "#111",
     color: "#B4FF00",
@@ -161,17 +197,22 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 900,
     cursor: "pointer",
   },
+
   tableWrap: {
     width: "100%",
+    maxWidth: "100%",
     overflowX: "auto",
     border: "1px solid #ddd",
     borderRadius: "9px",
+    boxSizing: "border-box",
   },
+
   table: {
     width: "100%",
     minWidth: "850px",
     borderCollapse: "collapse",
   },
+
   th: {
     background: "#111",
     color: "#B4FF00",
@@ -181,12 +222,14 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "0.7px",
     whiteSpace: "nowrap",
   },
+
   td: {
     padding: "13px 12px",
     borderBottom: "1px solid #eee",
     fontSize: "12px",
     verticalAlign: "top",
   },
+
   muted: {
     display: "block",
     color: "#888",
@@ -194,6 +237,7 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: "4px",
     overflowWrap: "anywhere",
   },
+
   status: {
     display: "inline-block",
     padding: "6px 9px",
@@ -204,12 +248,14 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#286000",
     whiteSpace: "nowrap",
   },
+
   empty: {
     padding: "30px",
     textAlign: "center",
     color: "#777",
     fontSize: "13px",
   },
+
   message: {
     padding: "22px",
     background: "#f5f5f2",
@@ -218,6 +264,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "13px",
     color: "#555",
   },
+
   error: {
     padding: "18px",
     background: "#fff0f0",
@@ -563,6 +610,7 @@ export default function StaffActivityHistory({ customers }: Props) {
               <button style={styles.button} onClick={resetFilters}>
                 CLEAR FILTERS
               </button>
+
               <button
                 style={styles.button}
                 onClick={() => void loadActivity()}
@@ -604,6 +652,7 @@ export default function StaffActivityHistory({ customers }: Props) {
                         <strong>
                           {customer?.name || "Customer"}
                         </strong>
+
                         <span style={styles.muted}>
                           {customer?.email || item.customer_id}
                         </span>
