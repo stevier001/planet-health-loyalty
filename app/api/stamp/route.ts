@@ -1,70 +1,143 @@
+
 import { NextRequest, NextResponse } from "next/server";
-import { verifyStaffSession } from "../../../lib/staff-auth";
+import { randomUUID } from "crypto";
+import { getStaffId } from "../../../lib/staff-auth";
 
 export const runtime = "nodejs";
+
+const ALLOWED_LOCATIONS = [
+  "Liverpool · Fazakerley",
+  "Liverpool · Crosby",
+  "Birmingham · Oldbury",
+];
+
+function getDatabaseSettings() {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !key) {
+    throw new Error("Supabase settings are missing");
+  }
+
+  return {
+    baseUrl: url.replace(/\/$/, ""),
+    key,
+  };
+}
 
 async function recordActivity(
   customerId: string,
   stamps: number,
-  eventTypes: string[]
-) {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  eventTypes: string[],
+  staffId: number,
+  location: string
+): Promise<boolean> {
+  const { baseUrl, key } = getDatabaseSettings();
 
-  if (!supabaseUrl || !serviceKey) {
-    console.error("Supabase environment variables are missing");
-    return;
-  }
+  const headers = {
+    "Content-Type": "application/json",
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+  };
 
-  const rows = eventTypes.map((eventType) => ({
+  // Preserve the existing loyalty_activity records.
+  const loyaltyRows = eventTypes.map((eventType) => ({
     customer_id: customerId,
     event_type: eventType,
     metadata: {
       stamps,
       source: "staff_portal",
+      staff_id: staffId,
+      location,
     },
   }));
 
   try {
-    const response = await fetch(
-      `${supabaseUrl.replace(/\/$/, "")}/rest/v1/loyalty_activity`,
+    const loyaltyResponse = await fetch(
+      `${baseUrl}/rest/v1/loyalty_activity`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: serviceKey,
-          Authorization: `Bearer ${serviceKey}`,
-          Prefer: "return=minimal",
-        },
-        body: JSON.stringify(rows),
+        headers,
+        body: JSON.stringify(loyaltyRows),
         cache: "no-store",
       }
     );
 
-    if (!response.ok) {
-      const error = await response.text();
-      console.error("Supabase activity logging failed:", error);
+    if (!loyaltyResponse.ok) {
+      console.error(
+        "Supabase loyalty activity logging failed:",
+        await loyaltyResponse.text()
+      );
     }
   } catch (error) {
-    console.error("Supabase activity logging error:", error);
+    console.error("Supabase loyalty activity logging error:", error);
+  }
+
+  // Also record the actions in the combined staff audit history.
+  const staffRows = eventTypes.map((eventType) => ({
+    staff_id: staffId,
+    customer_id: customerId,
+    action_type:
+      eventType === "stamp_awarded"
+        ? "stamp_awarded"
+        : "reward_unlocked",
+    location,
+    source_event_id: `loyalty:${randomUUID()}`,
+    details: {
+      stamps,
+      event_type: eventType,
+      source: "staff_portal",
+    },
+  }));
+
+  try {
+    const staffResponse = await fetch(
+      `${baseUrl}/rest/v1/staff_activity`,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          Prefer: "return=minimal",
+        },
+        body: JSON.stringify(staffRows),
+        cache: "no-store",
+      }
+    );
+
+    if (!staffResponse.ok) {
+      console.error(
+        "Staff loyalty audit logging failed:",
+        await staffResponse.text()
+      );
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.error("Staff loyalty audit logging error:", error);
+    return false;
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    if (!verifyStaffSession(request)) {
+    // 1. Verify the signed-in staff member.
+    const staffId = getStaffId(request);
+
+    if (!staffId) {
       return NextResponse.json(
         { success: false, message: "Staff access required" },
         { status: 401 }
       );
     }
 
+    // 2. Validate the customer ID.
     const body = await request.json();
     const customerId = body.customerId;
 
     if (
       typeof customerId !== "string" ||
-      !customerId.startsWith("gid://shopify/Customer/")
+      !/^gid:\/\/shopify\/Customer\/\d+$/.test(customerId)
     ) {
       return NextResponse.json(
         { success: false, message: "Invalid customer ID" },
@@ -72,6 +145,56 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 3. Retrieve the staff member's assigned location.
+    const { baseUrl, key } = getDatabaseSettings();
+
+    const staffUrl = new URL(
+      `${baseUrl}/rest/v1/staff_accounts`
+    );
+
+    staffUrl.searchParams.set(
+      "select",
+      "staff_id,is_active,location"
+    );
+    staffUrl.searchParams.set("staff_id", `eq.${staffId}`);
+    staffUrl.searchParams.set("limit", "1");
+
+    const staffResponse = await fetch(staffUrl.toString(), {
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+      },
+      cache: "no-store",
+    });
+
+    if (!staffResponse.ok) {
+      console.error(
+        "Staff account lookup failed:",
+        await staffResponse.text()
+      );
+      throw new Error("Unable to verify staff account");
+    }
+
+    const staffAccounts = await staffResponse.json();
+    const staffAccount = staffAccounts[0];
+
+    if (!staffAccount || !staffAccount.is_active) {
+      return NextResponse.json(
+        { success: false, message: "Staff account is inactive" },
+        { status: 403 }
+      );
+    }
+
+    const staffLocation = staffAccount.location;
+
+    if (
+      typeof staffLocation !== "string" ||
+      !ALLOWED_LOCATIONS.includes(staffLocation)
+    ) {
+      throw new Error("Staff member has no valid assigned location");
+    }
+
+    // 4. Authenticate with Shopify.
     const shop = process.env.SHOPIFY_SHOP;
     const clientId = process.env.SHOPIFY_API_KEY;
     const clientSecret = process.env.SHOPIFY_API_SECRET;
@@ -108,6 +231,7 @@ export async function POST(request: NextRequest) {
       "X-Shopify-Access-Token": tokenData.access_token,
     };
 
+    // 5. Retrieve the customer's current stamp count.
     const customerResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -153,6 +277,7 @@ export async function POST(request: NextRequest) {
 
     const newStamps = currentStamps + 1;
 
+    // 6. Save the new stamp to Shopify.
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -195,20 +320,28 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to save customer stamp");
     }
 
-    // Record the successful activity in Supabase.
-    // Shopify remains the source of truth for stamp balances.
+    // 7. Record the successful stamp and any reward unlock.
+    // Audit logging is best-effort here: Shopify has already saved
+    // the stamp, so an audit failure must not invite a duplicate stamp.
     const events = ["stamp_awarded"];
 
     if (newStamps === 6) {
       events.push("reward_unlocked");
     }
 
-    await recordActivity(customerId, newStamps, events);
+    const auditLogged = await recordActivity(
+      customerId,
+      newStamps,
+      events,
+      staffId,
+      staffLocation
+    );
 
     return NextResponse.json({
       success: true,
       stamps: newStamps,
       reward: newStamps >= 6,
+      auditLogged,
       message:
         newStamps >= 6
           ? "Reward unlocked!"
