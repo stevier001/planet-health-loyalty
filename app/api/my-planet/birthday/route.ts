@@ -201,7 +201,8 @@ export async function POST(request: NextRequest) {
     `;
 
     const shopifyResponse = await fetch(
-      \`https://\${STORE_DOMAIN}/admin/api/\${SHOPIFY_API_VERSION}/graphql.json\`,
+      `https://${STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`,
+
       {
         method: "POST",
         headers: {
