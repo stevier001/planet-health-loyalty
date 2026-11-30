@@ -12,7 +12,6 @@ export default function BirthdayCard({
 }: BirthdayCardProps) {
   const [birthday, setBirthday] = useState(dateOfBirth || "");
   const [savedBirthday, setSavedBirthday] = useState(dateOfBirth || "");
-  const [editing, setEditing] = useState(!dateOfBirth);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -55,8 +54,7 @@ export default function BirthdayCard({
 
       setSavedBirthday(result.dateOfBirth);
       setBirthday(result.dateOfBirth);
-      setEditing(false);
-      setMessage("Your birthday has been saved successfully!");
+      setMessage("Your birthday has been registered successfully!");
     } catch (err) {
       setError(
         err instanceof Error
@@ -88,27 +86,23 @@ export default function BirthdayCard({
         Let us know your birthday so we can make it a little more special.
       </p>
 
-      {!editing && savedBirthday ? (
+      {savedBirthday ? (
         <>
           <div style={styles.savedBox}>
-            <span style={styles.savedLabel}>YOUR DATE OF BIRTH</span>
+            <span style={styles.savedLabel}>YOUR REGISTERED DATE OF BIRTH</span>
             <strong style={styles.savedDate}>
               {formatBirthday(savedBirthday)}
             </strong>
           </div>
 
-          <button
-            type="button"
-            style={styles.button}
-            onClick={() => {
-              setBirthday(savedBirthday);
-              setEditing(true);
-              setMessage("");
-              setError("");
-            }}
-          >
-            EDIT DATE OF BIRTH
-          </button>
+          <div style={styles.lockedBox}>
+            <span style={styles.lockIcon}>🔒</span>
+            <p style={styles.lockedText}>
+              Your birthday has been registered and cannot be changed here.
+              If you believe there's a mistake, please speak to the Planet
+              Health team.
+            </p>
+          </div>
         </>
       ) : (
         <>
@@ -138,23 +132,8 @@ export default function BirthdayCard({
             onClick={saveBirthday}
             disabled={saving}
           >
-            {saving ? "SAVING..." : "SAVE MY BIRTHDAY"}
+            {saving ? "SAVING..." : "REGISTER MY BIRTHDAY"}
           </button>
-
-          {savedBirthday && (
-            <button
-              type="button"
-              style={styles.cancelButton}
-              onClick={() => {
-                setBirthday(savedBirthday);
-                setEditing(false);
-                setError("");
-                setMessage("");
-              }}
-            >
-              CANCEL
-            </button>
-          )}
         </>
       )}
 
@@ -162,7 +141,8 @@ export default function BirthdayCard({
       {error && <p style={styles.error}>{error}</p>}
 
       <p style={styles.note}>
-        Your birthday is saved securely with your Planet Health membership.
+        Your birthday is securely saved with your Planet Health membership.
+        It can only be registered once.
       </p>
     </section>
   );
@@ -229,18 +209,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 900,
     cursor: "pointer",
   },
-  cancelButton: {
-    display: "block",
-    width: "100%",
-    marginTop: "10px",
-    padding: "12px",
-    background: "transparent",
-    color: "#77716B",
-    border: "1px solid #CCC3BA",
-    borderRadius: "10px",
-    fontWeight: 700,
-    cursor: "pointer",
-  },
   savedBox: {
     background: "#F0EBE6",
     borderRadius: "12px",
@@ -257,6 +225,24 @@ const styles: Record<string, React.CSSProperties> = {
   savedDate: {
     fontSize: "18px",
     color: "#111111",
+  },
+  lockedBox: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "10px",
+    background: "#F7F5F2",
+    borderRadius: "12px",
+    padding: "14px",
+    marginTop: "12px",
+  },
+  lockIcon: {
+    fontSize: "16px",
+  },
+  lockedText: {
+    fontSize: "12px",
+    lineHeight: 1.6,
+    color: "#77716B",
+    margin: 0,
   },
   success: {
     color: "#187A13",
