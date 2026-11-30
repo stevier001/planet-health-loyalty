@@ -241,7 +241,7 @@ export async function GET(request: NextRequest) {
           )
         : 0;
 
-    const topBalances = [...customerBalances.entries()]
+    const topBalances = Array.from(customerBalances.entries())
       .map(([customerId, balancePence]) => ({
         customerId,
         balancePence,
@@ -249,7 +249,7 @@ export async function GET(request: NextRequest) {
       .sort((a, b) => b.balancePence - a.balancePence)
       .slice(0, 10);
 
-    const topSpenders = [...customerSpending.entries()]
+    const topSpenders = Array.from(customerSpending.entries())
       .map(([customerId, spendingPence]) => ({
         customerId,
         spendingPence,
@@ -257,7 +257,7 @@ export async function GET(request: NextRequest) {
       .sort((a, b) => b.spendingPence - a.spendingPence)
       .slice(0, 10);
 
-    const topUpCustomers = [...customerTopUps.entries()]
+    const topUpCustomers = Array.from(customerTopUps.entries())
       .map(([customerId, topUpsPence]) => ({
         customerId,
         topUpsPence,
