@@ -335,50 +335,56 @@ export default function WalletAnalytics({
               </span>
             </div>
 
-            <div style={styles.monthlyList}>
-              {data.monthlyActivity.map((month) => (
-                <div
-                  key={month.label}
-                  style={styles.monthRow}
-                >
-                  <div style={styles.monthLabel}>
-                    {month.label}
-                  </div>
-
-                  <div style={styles.barGroup}>
-                    <div style={styles.barTrack}>
-                      <div
-                        style={{
-                          ...styles.bar,
-                          width: `${(month.topUpsPence / maxMonthlyValue) * 100}%`,
-                          background: "#B4FF00",
-                        }}
-                      />
+            <div style={styles.monthlyScroll}>
+              <div style={styles.monthlyList}>
+                {data.monthlyActivity.map((month) => (
+                  <div
+                    key={month.label}
+                    style={styles.monthRow}
+                  >
+                    <div style={styles.monthLabel}>
+                      {month.label}
                     </div>
 
-                    <div style={styles.barTrack}>
-                      <div
-                        style={{
-                          ...styles.bar,
-                          width: `${(month.spendingPence / maxMonthlyValue) * 100}%`,
-                          background: "#777",
-                        }}
-                      />
+                    <div style={styles.barGroup}>
+                      <div style={styles.barTrack}>
+                        <div
+                          style={{
+                            ...styles.bar,
+                            width: `${(month.topUpsPence / maxMonthlyValue) * 100}%`,
+                            background: "#B4FF00",
+                          }}
+                        />
+                      </div>
+
+                      <div style={styles.barTrack}>
+                        <div
+                          style={{
+                            ...styles.bar,
+                            width: `${(month.spendingPence / maxMonthlyValue) * 100}%`,
+                            background: "#777",
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={styles.monthValues}>
+                      <span>
+                        {money(month.topUpsPence)}
+                      </span>
+
+                      <span>
+                        {money(month.spendingPence)}
+                      </span>
                     </div>
                   </div>
-
-                  <div style={styles.monthValues}>
-                    <span>
-                      {money(month.topUpsPence)}
-                    </span>
-
-                    <span>
-                      {money(month.spendingPence)}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
+
+            <p style={styles.swipeHint}>
+              SWIPE LEFT OR RIGHT TO VIEW ALL FIGURES →
+            </p>
           </div>
 
           {/* TOP CUSTOMERS */}
@@ -632,6 +638,9 @@ const styles: Record<string, CSSProperties> = {
     borderRadius: "16px",
     border: "1px solid #dedbd6",
     color: "#111",
+    minWidth: 0,
+    maxWidth: "100%",
+    boxSizing: "border-box",
   },
   header: {
     display: "flex",
@@ -765,6 +774,9 @@ const styles: Record<string, CSSProperties> = {
     borderRadius: "12px",
     padding: "24px",
     marginTop: "25px",
+    minWidth: 0,
+    maxWidth: "100%",
+    boxSizing: "border-box",
   },
   panelHeader: {
     display: "flex",
@@ -805,26 +817,48 @@ const styles: Record<string, CSSProperties> = {
     height: "9px",
     borderRadius: "50%",
   },
+
+  // MOBILE-FRIENDLY MONTHLY CHART
+  monthlyScroll: {
+    width: "100%",
+    maxWidth: "100%",
+    overflowX: "auto",
+    overflowY: "hidden",
+    WebkitOverflowScrolling: "touch",
+    overscrollBehaviorX: "contain",
+    paddingBottom: "10px",
+    scrollbarWidth: "thin",
+    scrollbarColor: "#aaa #e8e8e4",
+  },
   monthlyList: {
     display: "flex",
     flexDirection: "column",
     gap: "13px",
+    width: "100%",
+    minWidth: "500px",
   },
   monthRow: {
     display: "grid",
-    gridTemplateColumns: "65px minmax(100px, 1fr) 145px",
+    gridTemplateColumns: "65px minmax(200px, 1fr) 145px",
     alignItems: "center",
     gap: "12px",
+    minWidth: "500px",
   },
   monthLabel: {
+    position: "sticky",
+    left: 0,
+    zIndex: 2,
+    background: "#fafaf8",
     fontSize: "11px",
     fontWeight: 900,
     color: "#555",
+    padding: "5px 0",
   },
   barGroup: {
     display: "flex",
     flexDirection: "column",
     gap: "4px",
+    minWidth: 0,
   },
   barTrack: {
     height: "8px",
@@ -844,6 +878,15 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "10px",
     fontWeight: 800,
     color: "#555",
+    whiteSpace: "nowrap",
+  },
+  swipeHint: {
+    fontSize: "9px",
+    fontWeight: 900,
+    letterSpacing: "1px",
+    color: "#888",
+    margin: "12px 0 0",
+    textAlign: "right",
   },
   customerGrid: {
     display: "grid",
