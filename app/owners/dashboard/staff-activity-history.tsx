@@ -102,7 +102,6 @@ const styles: Record<string, React.CSSProperties> = {
     overflowWrap: "anywhere",
   },
 
-  // RESPONSIVE FILTER CONTAINER
   filters: {
     display: "grid",
     gridTemplateColumns:
@@ -133,7 +132,6 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#555",
   },
 
-  // RESPONSIVE INPUTS INCLUDING MOBILE DATE FIELDS
   input: {
     width: "100%",
     maxWidth: "100%",
@@ -147,6 +145,25 @@ const styles: Record<string, React.CSSProperties> = {
     background: "#fff",
     color: "#111",
     fontSize: "12px",
+  },
+
+  // MOBILE-SAFE DATE INPUTS
+  dateInput: {
+    width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
+    display: "block",
+    boxSizing: "border-box",
+    minHeight: "42px",
+    padding: "10px",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    background: "#fff",
+    color: "#111",
+    fontSize: "12px",
+    WebkitAppearance: "none",
+    appearance: "none",
+    overflow: "hidden",
   },
 
   select: {
@@ -581,7 +598,7 @@ export default function StaffActivityHistory({ customers }: Props) {
             <div style={styles.field}>
               <label style={styles.label}>FROM DATE</label>
               <input
-                style={styles.input}
+                style={styles.dateInput}
                 type="date"
                 value={dateFrom}
                 onChange={(event) => setDateFrom(event.target.value)}
@@ -591,7 +608,7 @@ export default function StaffActivityHistory({ customers }: Props) {
             <div style={styles.field}>
               <label style={styles.label}>TO DATE</label>
               <input
-                style={styles.input}
+                style={styles.dateInput}
                 type="date"
                 value={dateTo}
                 min={dateFrom || undefined}
