@@ -3,6 +3,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+type StaffLocation =
+  | "Liverpool · Fazakerley"
+  | "Liverpool · Crosby"
+  | "Birmingham · Oldbury";
+
+const STAFF_LOCATIONS: StaffLocation[] = [
+  "Liverpool · Fazakerley",
+  "Liverpool · Crosby",
+  "Birmingham · Oldbury",
+];
+
 type StaffAccount = {
   staff_id: number;
   is_active: boolean;
@@ -10,6 +21,7 @@ type StaffAccount = {
   created_at: string;
   updated_at: string;
   last_login_at: string | null;
+  location: StaffLocation | null;
 };
 
 type StaffAccessEvent = {
@@ -202,6 +214,21 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 900,
     cursor: "pointer",
   },
+  locationSection: {
+    marginTop: 20,
+    paddingTop: 18,
+    borderTop: "1px solid #333",
+  },
+  locationSelect: {
+    flex: "1 1 220px",
+    minWidth: 0,
+    border: "1px solid #444",
+    borderRadius: 8,
+    padding: "12px 14px",
+    background: "#080808",
+    color: "#fff",
+    fontSize: 14,
+  },
   helpText: {
     marginTop: 9,
     color: "#888",
@@ -372,6 +399,39 @@ export default function StaffManagement() {
     }
   }
 
+  async function saveLocation(staffId: number, location: StaffLocation) {
+    try {
+      setSaving(staffId);
+      setMessage("");
+      setError("");
+
+      const response = await fetch("/api/owners-staff", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          staffId,
+          action: "set_location",
+          location,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to save staff location.");
+      }
+
+      setMessage(`Location saved for staff #${staffId}.`);
+      await loadStaff();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to save staff location."
+      );
+    } finally {
+      setSaving(null);
+    }
+  }
+
   function formatDate(value: string | null) {
     if (!value) return "Never";
 
@@ -391,7 +451,7 @@ export default function StaffManagement() {
           <p style={styles.eyebrow}>Team administration</p>
           <h2 style={styles.heading}>Staff Management</h2>
           <p style={styles.description}>
-            Manage individual staff IDs, access PINs and login history.
+            Manage individual staff IDs, access PINs, locations and login history.
           </p>
         </div>
 
@@ -537,6 +597,69 @@ export default function StaffManagement() {
                     </button>
                   )}
                 </div>
+              </div>
+
+              {/* STAFF LOCATION */}
+              <div style={styles.locationSection}>
+                <label
+                  htmlFor={`staff-location-${member.staff_id}`}
+                  style={styles.label}
+                >
+                  STAFF LOCATION
+                </label>
+
+                <div style={styles.inputRow}>
+                  <select
+                    id={`staff-location-${member.staff_id}`}
+                    value={member.location || ""}
+                    onChange={(event) => {
+                      const value = event.target.value as StaffLocation;
+
+                      setStaff((current) =>
+                        current.map((item) =>
+                          item.staff_id === member.staff_id
+                            ? { ...item, location: value || null }
+                            : item
+                        )
+                      );
+                    }}
+                    style={styles.locationSelect}
+                  >
+                    <option value="">Select staff location</option>
+
+                    {STAFF_LOCATIONS.map((location) => (
+                      <option key={location} value={location}>
+                        {location}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={
+                      saving === member.staff_id || !member.location
+                    }
+                    onClick={() =>
+                      member.location &&
+                      saveLocation(member.staff_id, member.location)
+                    }
+                    style={{
+                      ...styles.saveButton,
+                      opacity:
+                        saving === member.staff_id || !member.location
+                          ? 0.35
+                          : 1,
+                    }}
+                  >
+                    {saving === member.staff_id
+                      ? "SAVING..."
+                      : "SAVE LOCATION"}
+                  </button>
+                </div>
+
+                <p style={styles.helpText}>
+                  Assign this staff member to one of the three Planet Health locations.
+                </p>
               </div>
 
               {selectedStaff === member.staff_id && (
