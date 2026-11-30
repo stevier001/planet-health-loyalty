@@ -219,15 +219,32 @@ const styles: Record<string, React.CSSProperties> = {
     paddingTop: 18,
     borderTop: "1px solid #333",
   },
-  locationSelect: {
+  locationSelectWrapper: {
+    position: "relative",
     flex: "1 1 220px",
+    minWidth: 0,
+  },
+  locationSelect: {
+    width: "100%",
     minWidth: 0,
     border: "1px solid #444",
     borderRadius: 8,
-    padding: "12px 14px",
+    padding: "12px 42px 12px 14px",
     background: "#080808",
     color: "#fff",
     fontSize: 14,
+    appearance: "none",
+    WebkitAppearance: "none",
+    cursor: "pointer",
+  },
+  locationArrow: {
+    position: "absolute",
+    right: 16,
+    top: "50%",
+    transform: "translateY(-50%)",
+    color: "#fff",
+    fontSize: 12,
+    pointerEvents: "none",
   },
   helpText: {
     marginTop: 9,
@@ -609,30 +626,34 @@ export default function StaffManagement() {
                 </label>
 
                 <div style={styles.inputRow}>
-                  <select
-                    id={`staff-location-${member.staff_id}`}
-                    value={member.location || ""}
-                    onChange={(event) => {
-                      const value = event.target.value as StaffLocation;
+                  <div style={styles.locationSelectWrapper}>
+                    <select
+                      id={`staff-location-${member.staff_id}`}
+                      value={member.location || ""}
+                      onChange={(event) => {
+                        const value = event.target.value as StaffLocation;
 
-                      setStaff((current) =>
-                        current.map((item) =>
-                          item.staff_id === member.staff_id
-                            ? { ...item, location: value || null }
-                            : item
-                        )
-                      );
-                    }}
-                    style={styles.locationSelect}
-                  >
-                    <option value="">Select staff location</option>
+                        setStaff((current) =>
+                          current.map((item) =>
+                            item.staff_id === member.staff_id
+                              ? { ...item, location: value || null }
+                              : item
+                          )
+                        );
+                      }}
+                      style={styles.locationSelect}
+                    >
+                      <option value="">Select staff location</option>
 
-                    {STAFF_LOCATIONS.map((location) => (
-                      <option key={location} value={location}>
-                        {location}
-                      </option>
-                    ))}
-                  </select>
+                      {STAFF_LOCATIONS.map((location) => (
+                        <option key={location} value={location}>
+                          {location}
+                        </option>
+                      ))}
+                    </select>
+
+                    <span style={styles.locationArrow}>▼</span>
+                  </div>
 
                   <button
                     type="button"
