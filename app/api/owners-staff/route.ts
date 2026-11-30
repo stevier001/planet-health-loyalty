@@ -14,6 +14,12 @@ export const dynamic = "force-dynamic";
 const scrypt = promisify(scryptCallback);
 const SESSION_DURATION = 60 * 60 * 8;
 
+const ALLOWED_LOCATIONS = [
+  "Liverpool · Fazakerley",
+  "Liverpool · Crosby",
+  "Birmingham · Oldbury",
+] as const;
+
 function verifyOwnerSession(token: string, secret: string): boolean {
   try {
     const parts = token.split(".");
@@ -61,11 +67,7 @@ function verifyOwnerSession(token: string, secret: string): boolean {
 async function hashPin(pin: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
 
-  const derived = (await scrypt(
-    pin,
-    salt,
-    64
-  )) as Buffer;
+  const derived = (await scrypt(pin, salt, 64)) as Buffer;
 
   return `scrypt$${salt}$${derived.toString("hex")}`;
 }
@@ -112,7 +114,6 @@ export async function GET(request: NextRequest) {
 
     const { baseUrl, key } = getDatabaseSettings();
 
-    // If a staff ID is supplied, return that person's access history.
     const requestedStaffId = request.nextUrl.searchParams.get("staffId");
 
     if (requestedStaffId !== null) {
@@ -160,9 +161,8 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Existing behaviour: return all staff accounts.
     const response = await fetch(
-      `${baseUrl}/rest/v1/staff_accounts?select=staff_id,is_active,pin_hash,created_at,updated_at,last_login_at&order=staff_id.asc`,
+      `${baseUrl}/rest/v1/staff_accounts?select=staff_id,is_active,pin_hash,created_at,updated_at,last_login_at,location&order=staff_id.asc`,
       {
         headers: databaseHeaders(key),
         cache: "no-store",
@@ -182,6 +182,7 @@ export async function GET(request: NextRequest) {
       created_at: string;
       updated_at: string;
       last_login_at: string | null;
+      location: string | null;
     }) => ({
       staff_id: account.staff_id,
       is_active: account.is_active,
@@ -189,6 +190,7 @@ export async function GET(request: NextRequest) {
       created_at: account.created_at,
       updated_at: account.updated_at,
       last_login_at: account.last_login_at,
+      location: account.location,
     }));
 
     return NextResponse.json({
@@ -218,7 +220,6 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json();
-
     const staffId = Number(body.staffId);
 
     if (
@@ -260,6 +261,8 @@ export async function PATCH(request: NextRequest) {
       updated_at: new Date().toISOString(),
     };
 
+    let successMessage = "Staff account updated.";
+
     if (body.action === "set_pin") {
       if (
         typeof body.pin !== "string" ||
@@ -276,6 +279,7 @@ export async function PATCH(request: NextRequest) {
 
       update.pin_hash = await hashPin(body.pin);
       update.is_active = true;
+      successMessage = "PIN saved and staff account activated.";
     } else if (body.action === "activate") {
       if (!account.pin_hash) {
         return NextResponse.json(
@@ -288,8 +292,25 @@ export async function PATCH(request: NextRequest) {
       }
 
       update.is_active = true;
+      successMessage = "Staff account activated.";
     } else if (body.action === "deactivate") {
       update.is_active = false;
+      successMessage = "Staff account deactivated.";
+    } else if (body.action === "set_location") {
+      if (
+        typeof body.location !== "string" ||
+        !ALLOWED_LOCATIONS.includes(
+          body.location as (typeof ALLOWED_LOCATIONS)[number]
+        )
+      ) {
+        return NextResponse.json(
+          { success: false, message: "Please select a valid staff location." },
+          { status: 400 }
+        );
+      }
+
+      update.location = body.location;
+      successMessage = "Staff location saved.";
     } else {
       return NextResponse.json(
         { success: false, message: "Invalid staff action" },
@@ -311,17 +332,14 @@ export async function PATCH(request: NextRequest) {
     );
 
     if (!updateResponse.ok) {
+      const error = await updateResponse.text();
+      console.error("Staff account update error:", error);
       throw new Error("Unable to update staff account");
     }
 
     return NextResponse.json({
       success: true,
-      message:
-        body.action === "set_pin"
-          ? "PIN saved and staff account activated."
-          : body.action === "activate"
-            ? "Staff account activated."
-            : "Staff account deactivated.",
+      message: successMessage,
     });
   } catch (error) {
     console.error("Owners staff PATCH error:", error);
