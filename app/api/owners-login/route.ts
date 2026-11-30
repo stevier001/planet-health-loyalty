@@ -1,25 +1,15 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { createHmac, randomBytes } from "crypto";
+import { createHmac } from "crypto";
+import {
+  createOwnerToken,
+  OWNER_SESSION_DURATION,
+} from "../../../lib/owners-auth";
 
 export const runtime = "nodejs";
 
-const SESSION_DURATION = 60 * 60 * 8;
 const LOCKOUT_WINDOW_MINUTES = 15;
 const MAX_FAILED_ATTEMPTS = 5;
-
-function createOwnerToken(secret: string): string {
-  const expires = Math.floor(Date.now() / 1000) + SESSION_DURATION;
-  const nonce = randomBytes(32).toString("hex");
-
-  const payload = `owners:v1:${expires}:${nonce}`;
-
-  const signature = createHmac("sha256", secret)
-    .update(payload)
-    .digest("hex");
-
-  return `v1.${expires}.${nonce}.${signature}`;
-}
 
 function getClientIp(request: NextRequest): string | null {
   const forwardedFor = request.headers.get("x-forwarded-for");
@@ -179,7 +169,7 @@ export async function POST(request: NextRequest) {
       Date.now() - LOCKOUT_WINDOW_MINUTES * 60 * 1000
     ).toISOString();
 
-    // Check the number of failed attempts in the last 15 minutes.
+    // Check failed attempts in the last 15 minutes.
     const failedAttempts = await getFailedAttempts(
       supabaseUrl,
       serviceKey,
@@ -231,7 +221,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create the signed eight-hour owner session.
+    // Create the new 60-minute inactivity-based owner session.
     const token = createOwnerToken(sessionSecret);
 
     const response = NextResponse.json({
@@ -243,7 +233,7 @@ export async function POST(request: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
       path: "/",
-      maxAge: SESSION_DURATION,
+      maxAge: OWNER_SESSION_DURATION / 1000,
     });
 
     return response;
