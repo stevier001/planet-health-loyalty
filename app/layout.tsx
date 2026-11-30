@@ -3,9 +3,9 @@ import type { Metadata, Viewport } from "next";
 import RegisterServiceWorker from "./register-service-worker";
 
 export const metadata: Metadata = {
-  title: "Planet Health Staff Portal",
+  title: "Planet Health Dashboard",
   description: "Planet Health Analytics loyalty and wallet portal.",
-  applicationName: "Planet Health Staff Portal",
+  applicationName: "Planet Health Dashboard",
   manifest: "/staff.webmanifest",
   icons: {
     apple: "/icons/staff-192.png",
