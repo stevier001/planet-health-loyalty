@@ -2,17 +2,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   createHmac,
-  randomBytes,
   scrypt as scryptCallback,
   timingSafeEqual,
 } from "crypto";
 import { promisify } from "util";
+import {
+  createStaffToken,
+  STAFF_SESSION_DURATION,
+} from "../../../lib/staff-auth";
 
 export const runtime = "nodejs";
 
 const scrypt = promisify(scryptCallback);
 
-const SESSION_DURATION = 8 * 60 * 60 * 1000;
 const LOCKOUT_WINDOW_MINUTES = 15;
 const MAX_FAILED_ATTEMPTS = 5;
 
@@ -135,7 +137,6 @@ async function clearFailedAttempts(
   }
 }
 
-// Record successful staff access in Supabase.
 async function recordStaffAccess(
   supabaseUrl: string,
   serviceKey: string,
@@ -203,22 +204,6 @@ async function verifyPin(
   } catch {
     return false;
   }
-}
-
-function createStaffToken(
-  secret: string,
-  staffId: number
-): string {
-  const expires = Date.now() + SESSION_DURATION;
-  const nonce = randomBytes(32).toString("hex");
-
-  const payload = `staff:v1:${staffId}:${expires}:${nonce}`;
-
-  const signature = createHmac("sha256", secret)
-    .update(payload)
-    .digest("hex");
-
-  return `v1.${staffId}.${expires}.${nonce}.${signature}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -400,7 +385,6 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to update staff login time");
     }
 
-    // Record the successful login for this staff member.
     await recordStaffAccess(
       supabaseUrl,
       serviceKey,
@@ -408,6 +392,7 @@ export async function POST(request: NextRequest) {
       "login"
     );
 
+    // Create the new 60-minute inactivity session.
     const token = createStaffToken(sessionSecret, staffId);
 
     const response = NextResponse.json({
@@ -420,7 +405,7 @@ export async function POST(request: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
       path: "/",
-      maxAge: SESSION_DURATION / 1000,
+      maxAge: STAFF_SESSION_DURATION / 1000,
     });
 
     return response;
