@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import BirthdayInsights from "./birthday-insights";
+import BirthdayManagement from "./birthday-management";
 import StaffManagement from "./staff-management";
 
 type Customer = {
