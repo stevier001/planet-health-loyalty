@@ -3,6 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyStaffSession } from "../../../lib/staff-auth";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function escapeShopifySearch(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .trim();
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -53,7 +61,7 @@ export async function GET(request: NextRequest) {
     let graphqlQuery: string;
     let variables: Record<string, string>;
 
-    // QR code / numeric Shopify customer ID lookup
+    // Preserve QR code and numeric Shopify customer ID lookup.
     if (/^\d+$/.test(term)) {
       graphqlQuery = `
         query SearchCustomerById($id: ID!) {
@@ -75,14 +83,30 @@ export async function GET(request: NextRequest) {
         id: `gid://shopify/Customer/${term}`,
       };
     } else {
-      // Normal name or email search
-      const searchTerm = term
-        .replace(/\\/g, "\\\\")
-        .replace(/"/g, '\\"');
+      const searchTerm = escapeShopifySearch(term);
+      const words = searchTerm.split(/\s+/).filter(Boolean);
 
-      const searchQuery = term.includes("@")
-        ? `email:${searchTerm}`
-        : `first_name:${searchTerm}* OR last_name:${searchTerm}* OR email:${searchTerm}`;
+      let searchQuery: string;
+
+      if (term.includes("@")) {
+        searchQuery = `email:"${searchTerm}"`;
+      } else if (words.length >= 2) {
+        const firstName = words[0];
+        const lastName = words.slice(1).join(" ");
+
+        searchQuery = [
+          `first_name:${firstName}* AND last_name:${lastName}*`,
+          `first_name:${firstName}*`,
+          `last_name:${lastName}*`,
+          `email:${searchTerm}`,
+        ].join(" OR ");
+      } else {
+        searchQuery = [
+          `first_name:${searchTerm}*`,
+          `last_name:${searchTerm}*`,
+          `email:${searchTerm}`,
+        ].join(" OR ");
+      }
 
       graphqlQuery = `
         query SearchCustomers($query: String!) {
@@ -122,6 +146,7 @@ export async function GET(request: NextRequest) {
     const result = await shopifyResponse.json();
 
     if (!shopifyResponse.ok || result.errors) {
+      console.error("Customer search Shopify error:", result.errors || result);
       throw new Error("Customer search failed");
     }
 
@@ -131,7 +156,14 @@ export async function GET(request: NextRequest) {
         : []
       : result.data?.customers?.nodes || [];
 
-    const customers = foundCustomers.map((customer: any) => ({
+    // Remove duplicate customers while preserving Shopify's results.
+    const uniqueCustomers = Array.from(
+      new Map(
+        foundCustomers.map((customer: any) => [customer.id, customer])
+      ).values()
+    );
+
+    const customers = uniqueCustomers.map((customer: any) => ({
       id: customer.id,
       firstName: customer.firstName || "",
       lastName: customer.lastName || "",
@@ -146,7 +178,9 @@ export async function GET(request: NextRequest) {
       success: true,
       customers,
     });
-  } catch {
+  } catch (error) {
+    console.error("Staff customer search error:", error);
+
     return NextResponse.json(
       {
         success: false,
