@@ -318,15 +318,11 @@ export default function StaffActivityHistory({ customers }: Props) {
     return map;
   }, [customers]);
 
-  const locations = useMemo(() => {
-    return Array.from(
-      new Set(
-        staff
-          .map((person) => person.location)
-          .filter((location): location is string => Boolean(location))
-      )
-    ).sort();
-  }, [staff]);
+  const locations = [
+    "Liverpool · Fazakerley",
+    "Liverpool · Crosby",
+    "Birmingham · Oldbury",
+  ];
 
   const filteredActivity = useMemo(() => {
     const search = customerFilter.trim().toLowerCase();
