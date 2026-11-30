@@ -58,6 +58,7 @@ export default function StaffPage() {
   const scannerRef = useRef<HTMLDivElement | null>(null);
   const walletRequestNumber = useRef(0);
   const pendingWalletRequest = useRef<string | null>(null);
+  const logoutHandlerRef = useRef<() => Promise<void>>(async () => {});
 
   function formatMoney(pence: number) {
     return (pence / 100).toLocaleString("en-GB", {
@@ -175,6 +176,91 @@ export default function StaffPage() {
       pendingWalletRequest.current = null;
     }
   }
+
+  // Keep the staff session alive only while someone is actively using the portal.
+  // Background polling and automatic requests do not count as activity.
+  logoutHandlerRef.current = handleLogout;
+
+  useEffect(() => {
+    if (!authenticated) return;
+
+    const INACTIVITY_LIMIT = 60 * 60 * 1000;
+    const REFRESH_INTERVAL = 5 * 60 * 1000;
+
+    let lastActivity = Date.now();
+    let lastRefresh = Date.now();
+    let refreshing = false;
+    let expired = false;
+
+    async function expireSession() {
+      if (expired) return;
+      expired = true;
+      await logoutHandlerRef.current();
+      setError(
+        "Your staff session has expired due to inactivity. Please log in again."
+      );
+    }
+
+    async function refreshSession() {
+      if (refreshing || expired) return;
+
+      refreshing = true;
+      lastRefresh = Date.now();
+
+      try {
+        const response = await fetch("/api/staff-refresh", {
+          method: "POST",
+          cache: "no-store",
+        });
+
+        if (response.status === 401) {
+          await expireSession();
+        }
+      } catch (refreshError) {
+        console.error("Unable to refresh staff session:", refreshError);
+      } finally {
+        refreshing = false;
+      }
+    }
+
+    function registerActivity() {
+      if (expired) return;
+
+      const now = Date.now();
+      lastActivity = now;
+
+      if (now - lastRefresh >= REFRESH_INTERVAL) {
+        void refreshSession();
+      }
+    }
+
+    const activityEvents = [
+      "pointerdown",
+      "keydown",
+      "touchstart",
+      "scroll",
+      "click",
+    ] as const;
+
+    activityEvents.forEach((eventName) => {
+      document.addEventListener(eventName, registerActivity, {
+        passive: true,
+      });
+    });
+
+    const inactivityCheck = window.setInterval(() => {
+      if (Date.now() - lastActivity >= INACTIVITY_LIMIT) {
+        void expireSession();
+      }
+    }, 1000);
+
+    return () => {
+      activityEvents.forEach((eventName) => {
+        document.removeEventListener(eventName, registerActivity);
+      });
+      window.clearInterval(inactivityCheck);
+    };
+  }, [authenticated]);
 
   // Shared customer search for manual searches and QR scans
   async function searchCustomerTerm(term: string, isQrScan = false) {
