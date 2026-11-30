@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import BirthdayInsights from "./birthday-insights";
 import StaffManagement from "./staff-management";
 
@@ -111,6 +111,17 @@ export default function OwnersDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // 60-minute inactivity protection.
+  const INACTIVITY_LIMIT = 60 * 60 * 1000;
+  const SESSION_REFRESH_INTERVAL = 5 * 60 * 1000;
+
+  const lastActivityRef = useRef(Date.now());
+  const lastRefreshRef = useRef(Date.now());
+  const logoutTimerRef =
+    useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshInProgressRef = useRef(false);
+  const logoutStartedRef = useRef(false);
+
   async function loadDashboard() {
     try {
       setLoading(true);
@@ -170,15 +181,152 @@ export default function OwnersDashboard() {
   }
 
   async function logout() {
-    await fetch("/api/owners-logout", {
-      method: "POST",
-    });
+    if (logoutStartedRef.current) return;
+
+    logoutStartedRef.current = true;
+
+    if (logoutTimerRef.current) {
+      clearTimeout(logoutTimerRef.current);
+      logoutTimerRef.current = null;
+    }
+
+    try {
+      await fetch("/api/owners-logout", {
+        method: "POST",
+        cache: "no-store",
+      });
+    } catch {
+      // Always return to login even if the request fails.
+    }
 
     window.location.href = "/owners";
   }
 
+  async function refreshOwnerSession() {
+    if (
+      refreshInProgressRef.current ||
+      logoutStartedRef.current
+    ) {
+      return;
+    }
+
+    refreshInProgressRef.current = true;
+
+    try {
+      const response = await fetch("/api/owners-refresh", {
+        method: "POST",
+        cache: "no-store",
+      });
+
+      if (response.status === 401) {
+        await logout();
+        return;
+      }
+
+      if (!response.ok) {
+        return;
+      }
+
+      lastRefreshRef.current = Date.now();
+    } catch {
+      // A temporary network error can be retried after
+      // the next genuine user interaction.
+    } finally {
+      refreshInProgressRef.current = false;
+    }
+  }
+
   useEffect(() => {
+    let mounted = true;
+
+    function scheduleInactivityLogout() {
+      if (logoutTimerRef.current) {
+        clearTimeout(logoutTimerRef.current);
+      }
+
+      const elapsed =
+        Date.now() - lastActivityRef.current;
+
+      const remaining = Math.max(
+        0,
+        INACTIVITY_LIMIT - elapsed
+      );
+
+      logoutTimerRef.current = setTimeout(() => {
+        if (!mounted || logoutStartedRef.current) return;
+
+        const idleFor =
+          Date.now() - lastActivityRef.current;
+
+        if (idleFor >= INACTIVITY_LIMIT) {
+          void logout();
+        } else {
+          scheduleInactivityLogout();
+        }
+      }, remaining);
+    }
+
+    function handleGenuineActivity() {
+      if (
+        !mounted ||
+        logoutStartedRef.current ||
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+
+      const now = Date.now();
+
+      lastActivityRef.current = now;
+      scheduleInactivityLogout();
+
+      // Only genuine user interaction refreshes the server session.
+      // Background dashboard requests do not refresh it.
+      if (
+        now - lastRefreshRef.current >=
+        SESSION_REFRESH_INTERVAL
+      ) {
+        void refreshOwnerSession();
+      }
+    }
+
+    scheduleInactivityLogout();
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      "pointerdown",
+      "keydown",
+      "touchstart",
+      "scroll",
+      "click",
+    ];
+
+    activityEvents.forEach((eventName) => {
+      window.addEventListener(
+        eventName,
+        handleGenuineActivity,
+        { passive: true }
+      );
+    });
+
     loadDashboard();
+
+    return () => {
+      mounted = false;
+
+      if (logoutTimerRef.current) {
+        clearTimeout(logoutTimerRef.current);
+        logoutTimerRef.current = null;
+      }
+
+      activityEvents.forEach((eventName) => {
+        window.removeEventListener(
+          eventName,
+          handleGenuineActivity
+        );
+      });
+    };
+    // Timer and activity listeners are installed once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loyaltyCustomers = data.customers.filter(
@@ -242,7 +390,10 @@ export default function OwnersDashboard() {
   }
 
   function activityLabel(eventType: string) {
-    return EVENT_LABELS[eventType] || eventType.replace(/_/g, " ").toUpperCase();
+    return (
+      EVENT_LABELS[eventType] ||
+      eventType.replace(/_/g, " ").toUpperCase()
+    );
   }
 
   function activityStyle(eventType: string) {
