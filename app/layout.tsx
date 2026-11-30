@@ -3,7 +3,7 @@ import type { Metadata, Viewport } from "next";
 import RegisterServiceWorker from "./register-service-worker";
 
 export const metadata: Metadata = {
-  title: "Planet Health Analytics",
+  title: "Planet Health Staff Portal",
   description: "Planet Health Analytics loyalty and wallet portal.",
   applicationName: "Planet Health Staff Portal",
   manifest: "/staff.webmanifest",
