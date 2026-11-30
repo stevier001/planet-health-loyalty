@@ -1,15 +1,32 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 
-export const STAFF_SESSION_DURATION = 8 * 60 * 60 * 1000;
+export const STAFF_SESSION_DURATION = 60 * 60 * 1000;
 
 /**
- * Retrieves and verifies the staff ID from an individual staff session.
+ * New individual staff session format:
+ * v2.staffId.lastActivity.nonce.signature
  *
- * New session format:
- * v1.staffId.expiry.nonce.signature
+ * The session expires after 60 minutes without activity.
  */
+
+export function createStaffToken(
+  secret: string,
+  staffId: number,
+  lastActivity = Date.now()
+): string {
+  const nonce = randomBytes(32).toString("hex");
+
+  const payload = `staff:v2:${staffId}:${lastActivity}:${nonce}`;
+
+  const signature = createHmac("sha256", secret)
+    .update(payload)
+    .digest("hex");
+
+  return `v2.${staffId}.${lastActivity}.${nonce}.${signature}`;
+}
+
 export function getStaffId(request: NextRequest): number | null {
   try {
     const session = request.cookies.get("staff_session")?.value;
@@ -21,13 +38,13 @@ export function getStaffId(request: NextRequest): number | null {
 
     if (parts.length !== 5) return null;
 
-    const [version, staffIdString, expiryString, nonce, signature] =
+    const [version, staffIdString, activityString, nonce, signature] =
       parts;
 
     if (
-      version !== "v1" ||
+      version !== "v2" ||
       !/^\d{4}$/.test(staffIdString) ||
-      !/^\d+$/.test(expiryString) ||
+      !/^\d+$/.test(activityString) ||
       !/^[a-f0-9]{64}$/.test(nonce) ||
       !/^[a-f0-9]{64}$/.test(signature)
     ) {
@@ -35,19 +52,20 @@ export function getStaffId(request: NextRequest): number | null {
     }
 
     const staffId = Number(staffIdString);
-    const expires = Number(expiryString);
+    const lastActivity = Number(activityString);
+    const now = Date.now();
 
     if (
       staffId < 1001 ||
       staffId > 1020 ||
-      !Number.isSafeInteger(expires) ||
-      expires <= Date.now() ||
-      expires > Date.now() + STAFF_SESSION_DURATION
+      !Number.isSafeInteger(lastActivity) ||
+      lastActivity > now ||
+      now - lastActivity >= STAFF_SESSION_DURATION
     ) {
       return null;
     }
 
-    const payload = `staff:v1:${staffId}:${expires}:${nonce}`;
+    const payload = `staff:v2:${staffId}:${lastActivity}:${nonce}`;
 
     const expected = createHmac("sha256", secret)
       .update(payload)
@@ -69,56 +87,11 @@ export function getStaffId(request: NextRequest): number | null {
 }
 
 /**
- * Verifies a staff session.
- *
- * Individual sessions are preferred.
- * Legacy shared-PIN sessions remain temporarily valid
- * so the existing portal is not interrupted during migration.
+ * Verifies an individual staff session.
+ * Legacy shared-PIN sessions are no longer accepted.
  */
 export function verifyStaffSession(request: NextRequest): boolean {
-  if (getStaffId(request) !== null) {
-    return true;
-  }
-
-  // Temporary compatibility with the old shared-PIN session.
-  try {
-    const session = request.cookies.get("staff_session")?.value;
-    const secret = process.env.STAFF_SESSION_SECRET;
-
-    if (!session || !secret) return false;
-
-    const parts = session.split(".");
-
-    if (parts.length !== 2) return false;
-
-    const [expires, signature] = parts;
-
-    if (
-      !expires ||
-      !signature ||
-      !/^\d+$/.test(expires) ||
-      !/^[a-f0-9]{64}$/.test(signature)
-    ) {
-      return false;
-    }
-
-    if (Date.now() > Number(expires)) {
-      return false;
-    }
-
-    const expected = createHmac("sha256", secret)
-      .update(expires)
-      .digest();
-
-    const received = Buffer.from(signature, "hex");
-
-    return (
-      received.length === expected.length &&
-      timingSafeEqual(received, expected)
-    );
-  } catch {
-    return false;
-  }
+  return getStaffId(request) !== null;
 }
 
 export function unauthorizedResponse() {
