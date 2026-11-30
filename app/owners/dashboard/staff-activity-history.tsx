@@ -119,6 +119,25 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#111",
     fontSize: "12px",
   },
+  select: {
+    width: "100%",
+    boxSizing: "border-box",
+    minHeight: "42px",
+    padding: "10px 38px 10px 12px",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    backgroundColor: "#fff",
+    backgroundImage:
+      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "right 13px center",
+    backgroundSize: "14px",
+    color: "#111",
+    fontSize: "12px",
+    appearance: "none",
+    WebkitAppearance: "none",
+    cursor: "pointer",
+  },
   toolbar: {
     display: "flex",
     justifyContent: "space-between",
@@ -456,7 +475,7 @@ export default function StaffActivityHistory({ customers }: Props) {
             <div style={styles.field}>
               <label style={styles.label}>STAFF MEMBER</label>
               <select
-                style={styles.input}
+                style={styles.select}
                 value={staffFilter}
                 onChange={(event) => setStaffFilter(event.target.value)}
               >
@@ -476,7 +495,7 @@ export default function StaffActivityHistory({ customers }: Props) {
             <div style={styles.field}>
               <label style={styles.label}>LOCATION</label>
               <select
-                style={styles.input}
+                style={styles.select}
                 value={locationFilter}
                 onChange={(event) => setLocationFilter(event.target.value)}
               >
@@ -492,7 +511,7 @@ export default function StaffActivityHistory({ customers }: Props) {
             <div style={styles.field}>
               <label style={styles.label}>ACTION TYPE</label>
               <select
-                style={styles.input}
+                style={styles.select}
                 value={actionFilter}
                 onChange={(event) => setActionFilter(event.target.value)}
               >
