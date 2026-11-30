@@ -1,68 +1,22 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import {
-  createHmac,
   randomBytes,
   scrypt as scryptCallback,
-  timingSafeEqual,
 } from "crypto";
 import { promisify } from "util";
+import { verifyOwnerSession } from "../../../lib/owners-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const scrypt = promisify(scryptCallback);
-const SESSION_DURATION = 60 * 60 * 8;
 
 const ALLOWED_LOCATIONS = [
   "Liverpool · Fazakerley",
   "Liverpool · Crosby",
   "Birmingham · Oldbury",
 ] as const;
-
-function verifyOwnerSession(token: string, secret: string): boolean {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 4) return false;
-
-    const [version, expiryString, nonce, signature] = parts;
-
-    if (
-      version !== "v1" ||
-      !/^\d+$/.test(expiryString) ||
-      !/^[a-f0-9]{64}$/.test(nonce) ||
-      !/^[a-f0-9]{64}$/.test(signature)
-    ) {
-      return false;
-    }
-
-    const expires = Number(expiryString);
-    const now = Math.floor(Date.now() / 1000);
-
-    if (
-      !Number.isSafeInteger(expires) ||
-      expires <= now ||
-      expires > now + SESSION_DURATION
-    ) {
-      return false;
-    }
-
-    const payload = `owners:v1:${expires}:${nonce}`;
-
-    const expected = createHmac("sha256", secret)
-      .update(payload)
-      .digest();
-
-    const supplied = Buffer.from(signature, "hex");
-
-    return (
-      supplied.length === expected.length &&
-      timingSafeEqual(supplied, expected)
-    );
-  } catch {
-    return false;
-  }
-}
 
 async function hashPin(pin: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
@@ -73,12 +27,7 @@ async function hashPin(pin: string): Promise<string> {
 }
 
 async function isOwner(request: NextRequest): Promise<boolean> {
-  const token = request.cookies.get("owners_session")?.value;
-  const secret = process.env.STAFF_SESSION_SECRET;
-
-  if (!token || !secret) return false;
-
-  return verifyOwnerSession(token, secret);
+  return verifyOwnerSession(request);
 }
 
 function getDatabaseSettings() {
@@ -304,7 +253,10 @@ export async function PATCH(request: NextRequest) {
         )
       ) {
         return NextResponse.json(
-          { success: false, message: "Please select a valid staff location." },
+          {
+            success: false,
+            message: "Please select a valid staff location.",
+          },
           { status: 400 }
         );
       }
