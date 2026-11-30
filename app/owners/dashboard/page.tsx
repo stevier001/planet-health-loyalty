@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import BirthdayInsights from "./birthday-insights";
 import BirthdayManagement from "./birthday-management";
 import StaffManagement from "./staff-management";
+import WalletAnalytics from "./wallet-analytics";
 
 type Customer = {
   id: string;
@@ -615,7 +616,8 @@ export default function OwnersDashboard() {
                 </p>
               )}
             </section>
-
+            {/* WALLET ANALYTICS */}
+            <WalletAnalytics customers={data.customers} />
             {/* BIRTHDAY INSIGHTS */}
             <BirthdayInsights customers={loyaltyCustomers} />
 
