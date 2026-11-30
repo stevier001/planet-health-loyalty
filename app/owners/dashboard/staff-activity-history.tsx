@@ -110,7 +110,10 @@ const styles: Record<string, React.CSSProperties> = {
   },
   input: {
     width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
     boxSizing: "border-box",
+    display: "block",
     minHeight: "42px",
     padding: "10px",
     border: "1px solid #ccc",
@@ -134,7 +137,7 @@ const styles: Record<string, React.CSSProperties> = {
     backgroundSize: "14px",
     color: "#111",
     fontSize: "12px",
-    appearance: "none",
+    appearance: "
     WebkitAppearance: "none",
     cursor: "pointer",
   },
