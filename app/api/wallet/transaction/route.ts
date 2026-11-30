@@ -1,20 +1,22 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { verifyStaffSession } from "../../../../lib/staff-auth";
+import { getStaffId } from "../../../../lib/staff-auth";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
-    // 1. Verify staff login.
-    if (!verifyStaffSession(request)) {
+    // 1. Verify the signed-in staff member.
+    const staffId = getStaffId(request);
+
+    if (!staffId) {
       return NextResponse.json(
         { success: false, message: "Staff access required" },
         { status: 401 }
       );
     }
 
-    // 2. Read the exact fields sent by the staff portal.
+    // 2. Read the fields sent by the staff portal.
     const body = await request.json();
 
     const customerId = body.customerId;
@@ -43,7 +45,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // The staff portal already sends the amount in pence.
     if (
       typeof amountPence !== "number" ||
       !Number.isSafeInteger(amountPence) ||
@@ -56,7 +57,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // The existing Supabase function accepts a text idempotency key.
     if (
       typeof idempotencyKey !== "string" ||
       idempotencyKey.length < 16 ||
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Validate that this Shopify customer exists.
+    // 3. Check Shopify customer exists.
     const shop = process.env.SHOPIFY_SHOP;
     const clientId = process.env.SHOPIFY_API_KEY;
     const clientSecret = process.env.SHOPIFY_API_SECRET;
@@ -153,17 +153,66 @@ export async function POST(request: NextRequest) {
       throw new Error("Supabase settings are missing");
     }
 
-    // 5. Process the wallet transaction.
-    // Keep the existing Supabase function unchanged.
+    const baseUrl = supabaseUrl.replace(/\/$/, "");
+
+    const databaseHeaders = {
+      "Content-Type": "application/json",
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+    };
+
+    // 5. Retrieve the staff member's assigned location.
+    // The staff ID comes from the signed session, not the browser.
+    const staffLookupUrl = new URL(
+      `${baseUrl}/rest/v1/staff_accounts`
+    );
+
+    staffLookupUrl.searchParams.set(
+      "select",
+      "staff_id,is_active,location"
+    );
+    staffLookupUrl.searchParams.set("staff_id", `eq.${staffId}`);
+    staffLookupUrl.searchParams.set("limit", "1");
+
+    const staffResponse = await fetch(staffLookupUrl.toString(), {
+      headers: databaseHeaders,
+      cache: "no-store",
+    });
+
+    if (!staffResponse.ok) {
+      console.error(
+        "Staff account lookup failed:",
+        await staffResponse.text()
+      );
+      throw new Error("Unable to verify staff account");
+    }
+
+    const staffAccounts = await staffResponse.json();
+    const staffAccount = staffAccounts[0];
+
+    if (!staffAccount || !staffAccount.is_active) {
+      return NextResponse.json(
+        { success: false, message: "Staff account is inactive" },
+        { status: 403 }
+      );
+    }
+
+    if (
+      typeof staffAccount.location !== "string" ||
+      !staffAccount.location
+    ) {
+      throw new Error("Staff member has no assigned location");
+    }
+
+    const staffLocation = staffAccount.location;
+
+    // 6. Process the wallet transaction.
+    // The existing Supabase function remains unchanged.
     const walletResponse = await fetch(
-      `${supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/process_wallet_transaction`,
+      `${baseUrl}/rest/v1/rpc/process_wallet_transaction`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: serviceKey,
-          Authorization: `Bearer ${serviceKey}`,
-        },
+        headers: databaseHeaders,
         body: JSON.stringify({
           p_customer_id: customerId,
           p_transaction_type: transactionType,
@@ -206,7 +255,64 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to process wallet transaction");
     }
 
-    // 6. Return the updated wallet balance.
+    // 7. Confirm the transaction has an ID for audit tracking.
+    if (
+      walletData.transaction_id === undefined ||
+      walletData.transaction_id === null
+    ) {
+      console.error("Wallet response missing transaction ID:", walletData);
+      throw new Error("Wallet transaction ID missing");
+    }
+
+    const transactionId = String(walletData.transaction_id);
+
+    // 8. Record the successful action in the staff audit history.
+    // The unique source_event_id prevents duplicate audit records
+    // when an idempotent wallet request is retried.
+    const activityResponse = await fetch(
+      `${baseUrl}/rest/v1/staff_activity?on_conflict=source_event_id`,
+      {
+        method: "POST",
+        headers: {
+          ...databaseHeaders,
+          Prefer: "resolution=ignore-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          staff_id: staffId,
+          customer_id: customerId,
+          action_type:
+            transactionType === "credit"
+              ? "wallet_top_up"
+              : "wallet_spending",
+          amount_pence: amountPence,
+          balance_after_pence: walletData.balance_pence,
+          location: staffLocation,
+          source_event_id: `wallet:${transactionId}`,
+          details: {
+            description:
+              description ||
+              (transactionType === "credit"
+                ? "Wallet top-up"
+                : "Wallet purchase"),
+            transaction_type: transactionType,
+            transaction_id: transactionId,
+            source: "staff_portal",
+          },
+        }),
+        cache: "no-store",
+      }
+    );
+
+    if (!activityResponse.ok) {
+      const error = await activityResponse.text();
+      console.error("Staff wallet audit logging failed:", error);
+
+      throw new Error(
+        "Wallet processed but staff activity could not be recorded"
+      );
+    }
+
+    // 9. Return the updated wallet balance.
     return NextResponse.json({
       success: true,
       transactionId: walletData.transaction_id,
