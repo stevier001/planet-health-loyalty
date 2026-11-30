@@ -31,7 +31,6 @@ function normalizeBirthday(value: unknown): string | null {
 
   const input = value.trim();
 
-  // Standard HTML date input format: YYYY-MM-DD
   const isoMatch = input.match(/^(\d{4})-(\d{2})-(\d{2})$/);
 
   if (isoMatch) {
@@ -53,7 +52,6 @@ function normalizeBirthday(value: unknown): string | null {
     return input <= today ? input : null;
   }
 
-  // Also accept UK format: DD/MM/YYYY
   const ukMatch = input.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
 
   if (ukMatch) {
@@ -146,8 +144,6 @@ async function getShopifyAccessToken(): Promise<string> {
 
 export async function POST(request: NextRequest) {
   try {
-    // Verify the request comes from this application.
-
     const origin = request.headers.get("origin");
 
     if (!origin || origin !== request.nextUrl.origin) {
@@ -156,8 +152,6 @@ export async function POST(request: NextRequest) {
         403
       );
     }
-
-    // Verify the customer's My Planet session.
 
     const customerGid = await getCustomerGid(request);
 
@@ -172,8 +166,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Read and normalise the birthday.
-
     const body = await request.json();
     const dateOfBirth = normalizeBirthday(body?.dateOfBirth);
 
@@ -187,11 +179,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Authenticate with Shopify.
-
     const accessToken = await getShopifyAccessToken();
-
-    // Save the birthday to the customer's Shopify metafield.
 
     const mutation = `
       mutation SaveMyPlanetBirthday($metafields: [MetafieldsSetInput!]!) {
@@ -213,7 +201,7 @@ export async function POST(request: NextRequest) {
     `;
 
     const shopifyResponse = await fetch(
-      `https://${STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`,
+      \`https://\${STORE_DOMAIN}/admin/api/\${SHOPIFY_API_VERSION}/graphql.json\`,
       {
         method: "POST",
         headers: {
@@ -230,6 +218,10 @@ export async function POST(request: NextRequest) {
                 key: "date_of_birth",
                 type: "date",
                 value: dateOfBirth,
+
+                // Only create the birthday if it does not already exist.
+                // Shopify rejects this write if the metafield already exists.
+                compareDigest: null,
               },
             ],
           },
@@ -260,6 +252,21 @@ export async function POST(request: NextRequest) {
     }
 
     if (result.userErrors?.length) {
+      const alreadyExists = result.userErrors.some(
+        (item: { code?: string }) => item.code === "CONFLICT"
+      );
+
+      if (alreadyExists) {
+        return jsonResponse(
+          {
+            success: false,
+            error:
+              "Your birthday has already been registered and cannot be changed. Please contact Planet Health if it needs correcting.",
+          },
+          409
+        );
+      }
+
       console.error(
         "My Planet birthday user errors:",
         result.userErrors
