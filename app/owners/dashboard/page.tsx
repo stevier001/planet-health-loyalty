@@ -181,6 +181,21 @@ export default function OwnersDashboard() {
     }
   }
 
+  // Update the customer DOB immediately after an owner correction.
+  function updateCustomerBirthday(
+    customerId: string,
+    dateOfBirth: string
+  ) {
+    setData((current) => ({
+      ...current,
+      customers: current.customers.map((customer) =>
+        customer.id === customerId
+          ? { ...customer, dateOfBirth }
+          : customer
+      ),
+    }));
+  }
+
   async function logout() {
     if (logoutStartedRef.current) return;
 
@@ -603,6 +618,12 @@ export default function OwnersDashboard() {
 
             {/* BIRTHDAY INSIGHTS */}
             <BirthdayInsights customers={loyaltyCustomers} />
+
+            {/* BIRTHDAY MANAGEMENT */}
+            <BirthdayManagement
+              customers={loyaltyCustomers}
+              onUpdated={updateCustomerBirthday}
+            />
 
             {/* STAFF MANAGEMENT */}
             <StaffManagement />
