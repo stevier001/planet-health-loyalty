@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 
 type GameResult = {
   success: boolean;
@@ -26,6 +27,7 @@ export default function GameChallenge() {
   const [phase, setPhase] = useState<GamePhase>("ready");
   const [result, setResult] = useState<GameResult | null>(null);
   const [error, setError] = useState("");
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   const [targetMs, setTargetMs] = useState(10000);
   const [prizeName, setPrizeName] = useState("Free gift");
@@ -34,10 +36,30 @@ export default function GameChallenge() {
   const startTimeRef = useRef<number | null>(null);
   const attemptIdRef = useRef<string | null>(null);
 
+  // LIVE STOPWATCH
+  useEffect(() => {
+    if (phase !== "playing") return;
+
+    const interval = window.setInterval(() => {
+      if (startTimeRef.current !== null) {
+        const elapsed =
+          performance.now() - startTimeRef.current;
+
+        setElapsedMs(elapsed);
+      }
+    }, 16);
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [phase]);
+
   async function startGame() {
     try {
       setError("");
       setResult(null);
+      setElapsedMs(0);
+
       startTimeRef.current = null;
       attemptIdRef.current = null;
 
@@ -83,11 +105,12 @@ export default function GameChallenge() {
 
       attemptIdRef.current = data.attempt.id;
 
-      // Start the player's stopwatch only after the attempt
-      // has successfully been created by the server.
+      // Start the high-resolution stopwatch.
       startTimeRef.current = performance.now();
 
+      setElapsedMs(0);
       setPhase("playing");
+
     } catch (err) {
       setError(
         err instanceof Error
@@ -108,15 +131,18 @@ export default function GameChallenge() {
       return;
     }
 
-    // Capture the stopping moment using a high-resolution timer.
-    const elapsed = performance.now() - startTimeRef.current;
+    // Capture the exact stopping moment.
+    const elapsed =
+      performance.now() - startTimeRef.current;
+
     const finalElapsedMs = Math.round(elapsed);
     const attemptId = attemptIdRef.current;
 
-    // Prevent duplicate submissions.
+    // Freeze the stopwatch immediately.
     startTimeRef.current = null;
     attemptIdRef.current = null;
 
+    setElapsedMs(finalElapsedMs);
     setPhase("finishing");
     setError("");
 
@@ -149,6 +175,7 @@ export default function GameChallenge() {
       });
 
       setPhase("result");
+
     } catch (err) {
       setError(
         err instanceof Error
@@ -163,8 +190,11 @@ export default function GameChallenge() {
   function playAgain() {
     setResult(null);
     setError("");
+    setElapsedMs(0);
+
     startTimeRef.current = null;
     attemptIdRef.current = null;
+
     setPhase("ready");
   }
 
@@ -184,6 +214,7 @@ export default function GameChallenge() {
   return (
     <section style={styles.container}>
       <div style={styles.card}>
+
         <p style={styles.eyebrow}>
           PLANET HEALTH EXCLUSIVE
         </p>
@@ -195,11 +226,23 @@ export default function GameChallenge() {
         </h2>
 
         <div style={styles.target}>
-          {phase === "result" ? (
+
+          {phase === "playing" || phase === "finishing" ? (
+            <>
+              <span style={styles.targetNumber}>
+                {formatTime(elapsedMs)}
+              </span>
+
+              <span style={styles.targetLabel}>
+                SECONDS
+              </span>
+            </>
+          ) : phase === "result" ? (
             <>
               <span style={styles.targetNumber}>
                 {formatTime(result?.elapsedMs ?? 0)}
               </span>
+
               <span style={styles.targetLabel}>
                 YOUR TIME
               </span>
@@ -209,11 +252,13 @@ export default function GameChallenge() {
               <span style={styles.targetNumber}>
                 {targetSeconds}
               </span>
+
               <span style={styles.targetLabel}>
-                SECONDS
+                TARGET TIME
               </span>
             </>
           )}
+
         </div>
 
         <p style={styles.description}>
@@ -280,6 +325,7 @@ export default function GameChallenge() {
 
         {phase === "result" && result && (
           <div style={styles.result}>
+
             <p style={styles.resultEyebrow}>
               YOUR RESULT
             </p>
@@ -378,6 +424,7 @@ export default function GameChallenge() {
             >
               PLAY AGAIN ↗
             </button>
+
           </div>
         )}
 
@@ -390,12 +437,14 @@ export default function GameChallenge() {
         <div style={styles.footerNote}>
           UNLIMITED ATTEMPTS · ONE PRIZE EVERY {cooldownDays} DAYS
         </div>
+
       </div>
     </section>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
+const styles: Record<string, CSSProperties> = {
+
   container: {
     marginTop: "20px",
     marginBottom: "24px",
