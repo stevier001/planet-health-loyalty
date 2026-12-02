@@ -376,7 +376,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "10px",
     fontWeight: 800,
     letterSpacing: "3px",
-    marginTop: "8px",
+    marginTop: "20px",
     color: "#45E017",
   },
   description: {
