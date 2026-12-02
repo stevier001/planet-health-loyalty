@@ -159,13 +159,10 @@ async function getShopifyCustomerDetails(
 ): Promise<Map<string, ShopifyCustomerDetails>> {
   const result = new Map<string, ShopifyCustomerDetails>();
 
-  const uniqueIds = [
-    ...new Set(
-      customerIds
-        .filter(Boolean)
-        .map(normalizeCustomerId)
-    ),
-  ];
+  const uniqueIds = customerIds
+  .filter(Boolean)
+  .map(normalizeCustomerId)
+  .filter((id, index, ids) => ids.indexOf(id) === index);
 
   if (uniqueIds.length === 0) {
     return result;
