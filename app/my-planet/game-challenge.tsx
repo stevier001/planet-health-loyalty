@@ -47,8 +47,6 @@ export default function GameChallenge() {
 
       attemptIdRef.current = data.attempt.id;
 
-      // Start the hidden high-resolution timer only when
-      // the player is ready to begin.
       startTimeRef.current = performance.now();
 
       setPhase("playing");
@@ -331,8 +329,8 @@ const styles: Record<string, React.CSSProperties> = {
   container: {
     marginTop: "20px",
     marginBottom: "24px",
-},
   },
+
   card: {
     background: "#FFFFFF",
     borderRadius: "20px",
@@ -340,6 +338,7 @@ const styles: Record<string, React.CSSProperties> = {
     textAlign: "center",
     overflow: "hidden",
   },
+
   eyebrow: {
     color: "#77716B",
     fontSize: "10px",
@@ -347,6 +346,7 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "1.8px",
     margin: "0 0 14px",
   },
+
   heading: {
     fontSize: "29px",
     lineHeight: 1.05,
@@ -354,9 +354,11 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "-1.5px",
     margin: "0 0 22px",
   },
+
   fullStop: {
     color: "#45E017",
   },
+
   target: {
     display: "flex",
     flexDirection: "column",
@@ -367,6 +369,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "22px",
     marginBottom: "20px",
   },
+
   targetNumber: {
     fontSize: "64px",
     fontWeight: 900,
@@ -374,6 +377,7 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "-3px",
     fontVariantNumeric: "tabular-nums",
   },
+
   targetLabel: {
     fontSize: "10px",
     fontWeight: 800,
@@ -381,6 +385,7 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: "20px",
     color: "#45E017",
   },
+
   description: {
     fontSize: "15px",
     lineHeight: 1.5,
@@ -388,17 +393,20 @@ const styles: Record<string, React.CSSProperties> = {
     maxWidth: "340px",
     margin: "0 auto 22px",
   },
+
   divider: {
     height: "1px",
     background: "#E8E2DC",
     margin: "20px 0",
   },
+
   instruction: {
     fontSize: "13px",
     lineHeight: 1.7,
     color: "#77716B",
     margin: "0 0 20px",
   },
+
   primaryButton: {
     width: "100%",
     border: "none",
@@ -411,6 +419,7 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "1px",
     cursor: "pointer",
   },
+
   stopButton: {
     width: "100%",
     border: "none",
@@ -423,6 +432,7 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "1.5px",
     cursor: "pointer",
   },
+
   hiddenTimer: {
     background: "#F0EBE6",
     borderRadius: "12px",
@@ -433,21 +443,25 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 800,
     letterSpacing: "2px",
   },
+
   message: {
     padding: "28px 10px",
     fontSize: "13px",
     color: "#77716B",
     fontWeight: 700,
   },
+
   result: {
     paddingTop: "5px",
   },
+
   resultEyebrow: {
     fontSize: "10px",
     fontWeight: 800,
     letterSpacing: "2px",
     color: "#77716B",
   },
+
   resultNumber: {
     fontSize: "58px",
     fontWeight: 900,
@@ -455,10 +469,12 @@ const styles: Record<string, React.CSSProperties> = {
     fontVariantNumeric: "tabular-nums",
     margin: "8px 0 16px",
   },
+
   resultUnit: {
     fontSize: "20px",
     marginLeft: "5px",
   },
+
   winBanner: {
     background: "#45E017",
     borderRadius: "8px",
@@ -468,23 +484,27 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "2px",
     marginBottom: "18px",
   },
+
   resultHeading: {
     fontSize: "21px",
     fontWeight: 900,
     margin: "10px 0",
   },
+
   resultCopy: {
     fontSize: "14px",
     lineHeight: 1.6,
     color: "#55504B",
     margin: "10px 0 18px",
   },
+
   smallNote: {
     fontSize: "12px",
     lineHeight: 1.6,
     color: "#77716B",
     margin: "12px 0 20px",
   },
+
   error: {
     background: "#FEE4E2",
     color: "#B42318",
@@ -494,6 +514,7 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: "15px",
     textAlign: "left",
   },
+
   footerNote: {
     fontSize: "9px",
     fontWeight: 800,
