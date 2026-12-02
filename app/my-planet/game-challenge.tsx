@@ -329,7 +329,9 @@ export default function GameChallenge() {
 
 const styles: Record<string, React.CSSProperties> = {
   container: {
+    marginTop: "20px",
     marginBottom: "24px",
+},
   },
   card: {
     background: "#FFFFFF",
