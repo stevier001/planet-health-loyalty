@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 type GameResult = {
   success: boolean;
@@ -26,40 +26,18 @@ export default function GameChallenge() {
   const [phase, setPhase] = useState<GamePhase>("ready");
   const [result, setResult] = useState<GameResult | null>(null);
   const [error, setError] = useState("");
-  const [elapsedMs, setElapsedMs] = useState(0);
+
+  const [targetMs, setTargetMs] = useState(10000);
+  const [prizeName, setPrizeName] = useState("Free gift");
+  const [cooldownDays, setCooldownDays] = useState(28);
 
   const startTimeRef = useRef<number | null>(null);
   const attemptIdRef = useRef<string | null>(null);
-
-  // LIVE STOPWATCH
-  useEffect(() => {
-    if (phase !== "playing") return;
-
-    let animationFrame = 0;
-
-    const updateTimer = () => {
-      if (startTimeRef.current !== null) {
-        const elapsed =
-          performance.now() - startTimeRef.current;
-
-        setElapsedMs(elapsed);
-      }
-
-      animationFrame = requestAnimationFrame(updateTimer);
-    };
-
-    animationFrame = requestAnimationFrame(updateTimer);
-
-    return () => {
-      cancelAnimationFrame(animationFrame);
-    };
-  }, [phase]);
 
   async function startGame() {
     try {
       setError("");
       setResult(null);
-      setElapsedMs(0);
       startTimeRef.current = null;
       attemptIdRef.current = null;
 
@@ -79,9 +57,34 @@ export default function GameChallenge() {
         );
       }
 
+      const configuredTarget = Number(
+        data.challenge?.targetMs ?? data.attempt?.targetMs
+      );
+
+      if (
+        !Number.isSafeInteger(configuredTarget) ||
+        configuredTarget <= 0
+      ) {
+        throw new Error("The challenge configuration is invalid.");
+      }
+
+      setTargetMs(configuredTarget);
+
+      if (data.challenge?.prizeName) {
+        setPrizeName(data.challenge.prizeName);
+      }
+
+      if (
+        Number.isSafeInteger(Number(data.challenge?.cooldownDays)) &&
+        Number(data.challenge.cooldownDays) >= 0
+      ) {
+        setCooldownDays(Number(data.challenge.cooldownDays));
+      }
+
       attemptIdRef.current = data.attempt.id;
 
-      // Start the stopwatch using a high-resolution timer.
+      // Start the player's stopwatch only after the attempt
+      // has successfully been created by the server.
       startTimeRef.current = performance.now();
 
       setPhase("playing");
@@ -105,17 +108,15 @@ export default function GameChallenge() {
       return;
     }
 
-    // Capture the exact stopping moment.
+    // Capture the stopping moment using a high-resolution timer.
     const elapsed = performance.now() - startTimeRef.current;
-
     const finalElapsedMs = Math.round(elapsed);
     const attemptId = attemptIdRef.current;
 
-    // Freeze the stopwatch immediately.
+    // Prevent duplicate submissions.
     startTimeRef.current = null;
     attemptIdRef.current = null;
 
-    setElapsedMs(finalElapsedMs);
     setPhase("finishing");
     setError("");
 
@@ -144,6 +145,7 @@ export default function GameChallenge() {
       setResult({
         ...data,
         elapsedMs: finalElapsedMs,
+        targetMs: data.targetMs ?? targetMs,
       });
 
       setPhase("result");
@@ -161,7 +163,6 @@ export default function GameChallenge() {
   function playAgain() {
     setResult(null);
     setError("");
-    setElapsedMs(0);
     startTimeRef.current = null;
     attemptIdRef.current = null;
     setPhase("ready");
@@ -171,10 +172,14 @@ export default function GameChallenge() {
     return (milliseconds / 1000).toFixed(3);
   }
 
+  const actualTarget = result?.targetMs ?? targetMs;
+
   const difference =
     result?.elapsedMs !== undefined
-      ? Math.abs(10000 - result.elapsedMs)
+      ? Math.abs(actualTarget - result.elapsedMs)
       : null;
+
+  const targetSeconds = formatTime(targetMs);
 
   return (
     <section style={styles.container}>
@@ -190,16 +195,7 @@ export default function GameChallenge() {
         </h2>
 
         <div style={styles.target}>
-          {phase === "playing" || phase === "finishing" ? (
-            <>
-              <span style={styles.targetNumber}>
-                {formatTime(elapsedMs)}
-              </span>
-              <span style={styles.targetLabel}>
-                SECONDS
-              </span>
-            </>
-          ) : phase === "result" ? (
+          {phase === "result" ? (
             <>
               <span style={styles.targetNumber}>
                 {formatTime(result?.elapsedMs ?? 0)}
@@ -211,7 +207,7 @@ export default function GameChallenge() {
           ) : (
             <>
               <span style={styles.targetNumber}>
-                10.000
+                {targetSeconds}
               </span>
               <span style={styles.targetLabel}>
                 SECONDS
@@ -221,8 +217,8 @@ export default function GameChallenge() {
         </div>
 
         <p style={styles.description}>
-          Stop the clock at exactly 10 seconds and you
-          could win a FREE GIFT.
+          Stop the clock at exactly {targetSeconds} seconds
+          and you could win a {prizeName.toUpperCase()}.
         </p>
 
         <div style={styles.divider} />
@@ -230,9 +226,10 @@ export default function GameChallenge() {
         {phase === "ready" && (
           <>
             <p style={styles.instruction}>
-              Watch the clock carefully.
+              No countdown. No clues.
               <br />
-              Stop it when you think it hits exactly 10 seconds.
+              Start the challenge, count in your head,
+              and stop when you think the time is exactly right.
             </p>
 
             <button
@@ -254,14 +251,15 @@ export default function GameChallenge() {
         {phase === "playing" && (
           <>
             <p style={styles.instruction}>
-              Your stopwatch is running!
+              The clock is running.
               <br />
-              Stop it as close to 10.000 seconds as you can.
+              Trust your timing. Stop when you think
+              exactly {targetSeconds} seconds have passed.
             </p>
 
             <div style={styles.liveIndicator}>
               <span style={styles.liveDot} />
-              STOPWATCH RUNNING
+              CHALLENGE IN PROGRESS
             </div>
 
             <button
@@ -298,7 +296,7 @@ export default function GameChallenge() {
                 </div>
 
                 <h3 style={styles.resultHeading}>
-                  You've won a {result.prizeName || "Free gift"}!
+                  You've won a {result.prizeName || prizeName}!
                 </h3>
 
                 <p style={styles.resultCopy}>
@@ -323,19 +321,20 @@ export default function GameChallenge() {
                 </h3>
 
                 <p style={styles.resultCopy}>
-                  You hit exactly 10.000 seconds, but this
-                  attempt wasn't eligible for another prize.
+                  You hit exactly {formatTime(actualTarget)} seconds,
+                  but this attempt wasn't eligible for another prize.
                 </p>
 
-                {result.reason === "cooldown" && result.eligibleAgainAt && (
-                  <p style={styles.smallNote}>
-                    You're eligible for another prize from:
-                    {" "}
-                    {new Date(
-                      result.eligibleAgainAt
-                    ).toLocaleDateString("en-GB")}
-                  </p>
-                )}
+                {result.reason === "cooldown" &&
+                  result.eligibleAgainAt && (
+                    <p style={styles.smallNote}>
+                      You're eligible for another prize from:
+                      {" "}
+                      {new Date(
+                        result.eligibleAgainAt
+                      ).toLocaleDateString("en-GB")}
+                    </p>
+                  )}
 
                 {result.reason === "prize_out_of_stock" && (
                   <p style={styles.smallNote}>
@@ -366,7 +365,7 @@ export default function GameChallenge() {
                 </p>
 
                 <p style={styles.smallNote}>
-                  The magic number is 10.000 seconds.
+                  The magic number is {targetSeconds} seconds.
                   Give it another go!
                 </p>
               </>
@@ -389,7 +388,7 @@ export default function GameChallenge() {
         )}
 
         <div style={styles.footerNote}>
-          UNLIMITED ATTEMPTS · ONE PRIZE EVERY 28 DAYS
+          UNLIMITED ATTEMPTS · ONE PRIZE EVERY {cooldownDays} DAYS
         </div>
       </div>
     </section>
