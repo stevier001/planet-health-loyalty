@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type GameResult = {
   success: boolean;
@@ -15,20 +15,54 @@ type GameResult = {
   error?: string;
 };
 
-type GamePhase = "ready" | "starting" | "playing" | "finishing" | "result";
+type GamePhase =
+  | "ready"
+  | "starting"
+  | "playing"
+  | "finishing"
+  | "result";
 
 export default function GameChallenge() {
   const [phase, setPhase] = useState<GamePhase>("ready");
   const [result, setResult] = useState<GameResult | null>(null);
   const [error, setError] = useState("");
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   const startTimeRef = useRef<number | null>(null);
   const attemptIdRef = useRef<string | null>(null);
+
+  // LIVE STOPWATCH
+  useEffect(() => {
+    if (phase !== "playing") return;
+
+    let animationFrame = 0;
+
+    const updateTimer = () => {
+      if (startTimeRef.current !== null) {
+        const elapsed =
+          performance.now() - startTimeRef.current;
+
+        setElapsedMs(elapsed);
+      }
+
+      animationFrame = requestAnimationFrame(updateTimer);
+    };
+
+    animationFrame = requestAnimationFrame(updateTimer);
+
+    return () => {
+      cancelAnimationFrame(animationFrame);
+    };
+  }, [phase]);
 
   async function startGame() {
     try {
       setError("");
       setResult(null);
+      setElapsedMs(0);
+      startTimeRef.current = null;
+      attemptIdRef.current = null;
+
       setPhase("starting");
 
       const response = await fetch("/api/game/start", {
@@ -47,6 +81,7 @@ export default function GameChallenge() {
 
       attemptIdRef.current = data.attempt.id;
 
+      // Start the stopwatch using a high-resolution timer.
       startTimeRef.current = performance.now();
 
       setPhase("playing");
@@ -56,6 +91,7 @@ export default function GameChallenge() {
           ? err.message
           : "Unable to start. Please try again."
       );
+
       setPhase("ready");
     }
   }
@@ -69,13 +105,17 @@ export default function GameChallenge() {
       return;
     }
 
+    // Capture the exact stopping moment.
     const elapsed = performance.now() - startTimeRef.current;
-    const elapsedMs = Math.round(elapsed);
+
+    const finalElapsedMs = Math.round(elapsed);
     const attemptId = attemptIdRef.current;
 
+    // Freeze the stopwatch immediately.
     startTimeRef.current = null;
     attemptIdRef.current = null;
 
+    setElapsedMs(finalElapsedMs);
     setPhase("finishing");
     setError("");
 
@@ -88,7 +128,7 @@ export default function GameChallenge() {
         },
         body: JSON.stringify({
           attemptId,
-          elapsedMs,
+          elapsedMs: finalElapsedMs,
         }),
         cache: "no-store",
       });
@@ -103,7 +143,7 @@ export default function GameChallenge() {
 
       setResult({
         ...data,
-        elapsedMs,
+        elapsedMs: finalElapsedMs,
       });
 
       setPhase("result");
@@ -113,6 +153,7 @@ export default function GameChallenge() {
           ? err.message
           : "Unable to record your result."
       );
+
       setPhase("ready");
     }
   }
@@ -120,13 +161,15 @@ export default function GameChallenge() {
   function playAgain() {
     setResult(null);
     setError("");
+    setElapsedMs(0);
+    startTimeRef.current = null;
+    attemptIdRef.current = null;
     setPhase("ready");
   }
 
-  const elapsedSeconds =
-    result?.elapsedMs !== undefined
-      ? (result.elapsedMs / 1000).toFixed(3)
-      : null;
+  function formatTime(milliseconds: number) {
+    return (milliseconds / 1000).toFixed(3);
+  }
 
   const difference =
     result?.elapsedMs !== undefined
@@ -136,7 +179,9 @@ export default function GameChallenge() {
   return (
     <section style={styles.container}>
       <div style={styles.card}>
-        <p style={styles.eyebrow}>PLANET HEALTH EXCLUSIVE</p>
+        <p style={styles.eyebrow}>
+          PLANET HEALTH EXCLUSIVE
+        </p>
 
         <h2 style={styles.heading}>
           THE 10 SECOND TAP
@@ -145,8 +190,34 @@ export default function GameChallenge() {
         </h2>
 
         <div style={styles.target}>
-          <span style={styles.targetNumber}>10.00</span>
-          <span style={styles.targetLabel}>SECONDS</span>
+          {phase === "playing" || phase === "finishing" ? (
+            <>
+              <span style={styles.targetNumber}>
+                {formatTime(elapsedMs)}
+              </span>
+              <span style={styles.targetLabel}>
+                SECONDS
+              </span>
+            </>
+          ) : phase === "result" ? (
+            <>
+              <span style={styles.targetNumber}>
+                {formatTime(result?.elapsedMs ?? 0)}
+              </span>
+              <span style={styles.targetLabel}>
+                YOUR TIME
+              </span>
+            </>
+          ) : (
+            <>
+              <span style={styles.targetNumber}>
+                10.000
+              </span>
+              <span style={styles.targetLabel}>
+                SECONDS
+              </span>
+            </>
+          )}
         </div>
 
         <p style={styles.description}>
@@ -159,9 +230,9 @@ export default function GameChallenge() {
         {phase === "ready" && (
           <>
             <p style={styles.instruction}>
-              No countdown. No clues. No cheating the clock.
+              Watch the clock carefully.
               <br />
-              Just you, your timing and 10 seconds.
+              Stop it when you think it hits exactly 10 seconds.
             </p>
 
             <button
@@ -183,14 +254,14 @@ export default function GameChallenge() {
         {phase === "playing" && (
           <>
             <p style={styles.instruction}>
-              The clock is running.
+              Your stopwatch is running!
               <br />
-              Count carefully. Stop when you think it's
-              exactly 10 seconds.
+              Stop it as close to 10.000 seconds as you can.
             </p>
 
-            <div style={styles.hiddenTimer}>
-              YOUR CLOCK IS RUNNING
+            <div style={styles.liveIndicator}>
+              <span style={styles.liveDot} />
+              STOPWATCH RUNNING
             </div>
 
             <button
@@ -216,7 +287,7 @@ export default function GameChallenge() {
             </p>
 
             <div style={styles.resultNumber}>
-              {elapsedSeconds}
+              {formatTime(result.elapsedMs ?? 0)}
               <span style={styles.resultUnit}>s</span>
             </div>
 
@@ -248,11 +319,11 @@ export default function GameChallenge() {
             ) : result.exactHit ? (
               <>
                 <h3 style={styles.resultHeading}>
-                  Perfect timing!
+                  PERFECT TIMING!
                 </h3>
 
                 <p style={styles.resultCopy}>
-                  You hit exactly 10 seconds, but this
+                  You hit exactly 10.000 seconds, but this
                   attempt wasn't eligible for another prize.
                 </p>
 
@@ -363,15 +434,17 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
+    justifyContent: "center",
     background: "#111111",
     color: "#FFFFFF",
     borderRadius: "16px",
-    padding: "22px",
+    padding: "25px 15px",
     marginBottom: "20px",
+    minHeight: "145px",
   },
 
   targetNumber: {
-    fontSize: "64px",
+    fontSize: "clamp(48px, 13vw, 70px)",
     fontWeight: 900,
     lineHeight: 1,
     letterSpacing: "-3px",
@@ -382,7 +455,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "10px",
     fontWeight: 800,
     letterSpacing: "3px",
-    marginTop: "20px",
+    marginTop: "18px",
     color: "#45E017",
   },
 
@@ -433,15 +506,27 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
   },
 
-  hiddenTimer: {
+  liveIndicator: {
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: "9px",
     background: "#F0EBE6",
     borderRadius: "12px",
-    padding: "18px",
-    marginBottom: "20px",
+    padding: "16px",
+    marginBottom: "18px",
     color: "#77716B",
-    fontSize: "11px",
+    fontSize: "10px",
     fontWeight: 800,
     letterSpacing: "2px",
+  },
+
+  liveDot: {
+    width: "8px",
+    height: "8px",
+    borderRadius: "50%",
+    background: "#45E017",
+    display: "inline-block",
   },
 
   message: {
