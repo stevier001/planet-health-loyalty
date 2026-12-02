@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
     const challengeParams = new URLSearchParams({
       singleton: "eq.true",
       is_active: "eq.true",
-      select: "id,game_name,target_ms",
+      select: "id,game_name,target_ms,prize_name,cooldown_days",
       limit: "1",
     });
 
@@ -127,12 +127,14 @@ export async function POST(request: NextRequest) {
 
     const challenge = challenges[0];
     const targetMs = Number(challenge.target_ms);
+    const cooldownDays = Number(challenge.cooldown_days);
 
-    if (
-      !Number.isSafeInteger(targetMs) ||
-      targetMs <= 0
-    ) {
+    if (!Number.isSafeInteger(targetMs) || targetMs <= 0) {
       throw new Error("Invalid challenge target");
+    }
+
+    if (!Number.isSafeInteger(cooldownDays) || cooldownDays < 0) {
+      throw new Error("Invalid challenge cooldown");
     }
 
     // 3. Check whether this customer already has a pending attempt.
@@ -225,7 +227,7 @@ export async function POST(request: NextRequest) {
 
     const attempt = insertedAttempts[0];
 
-    // 5. Return the attempt ID and server start timestamp.
+    // 5. Return the attempt and current challenge settings.
 
     return NextResponse.json(
       {
@@ -234,6 +236,12 @@ export async function POST(request: NextRequest) {
           id: attempt.id,
           targetMs: attempt.target_ms,
           serverStartedAt: attempt.server_started_at,
+        },
+        challenge: {
+          gameName: challenge.game_name,
+          targetMs,
+          prizeName: challenge.prize_name,
+          cooldownDays,
         },
       },
       {
