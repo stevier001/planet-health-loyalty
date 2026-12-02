@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { verifyOwnerSession } from "../../../../lib/owners-auth";
 
@@ -37,6 +38,11 @@ type Attempt = {
   target_ms: number;
   is_winner: boolean;
   status: string;
+};
+
+type ShopifyCustomerDetails = {
+  name: string;
+  email: string;
 };
 
 function jsonError(message: string, status = 400) {
@@ -134,8 +140,155 @@ async function getChallenge(): Promise<Challenge | null> {
   return rows[0] || null;
 }
 
+/**
+ * Converts either a Shopify numeric customer ID or a Shopify GID
+ * into the numeric ID used to match the game records.
+ */
+function normalizeCustomerId(id: string): string {
+  return id.startsWith("gid://")
+    ? id.split("/").pop() || id
+    : id;
+}
+
+/**
+ * Retrieves Shopify customer names and email addresses
+ * for the customers appearing in the recent game records.
+ */
+async function getShopifyCustomerDetails(
+  customerIds: string[]
+): Promise<Map<string, ShopifyCustomerDetails>> {
+  const result = new Map<string, ShopifyCustomerDetails>();
+
+  const uniqueIds = [
+    ...new Set(
+      customerIds
+        .filter(Boolean)
+        .map(normalizeCustomerId)
+    ),
+  ];
+
+  if (uniqueIds.length === 0) {
+    return result;
+  }
+
+  try {
+    const shop = process.env.SHOPIFY_SHOP;
+    const clientId = process.env.SHOPIFY_API_KEY;
+    const clientSecret = process.env.SHOPIFY_API_SECRET;
+
+    if (!shop || !clientId || !clientSecret) {
+      throw new Error("Shopify settings are missing");
+    }
+
+    // Get Shopify access token.
+    const tokenResponse = await fetch(
+      `https://${shop}/admin/oauth/access_token`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: "client_credentials",
+        }),
+        cache: "no-store",
+      }
+    );
+
+    const tokenData = await tokenResponse.json();
+
+    if (!tokenResponse.ok || !tokenData.access_token) {
+      throw new Error("Shopify authentication failed");
+    }
+
+    // Convert stored numeric IDs into Shopify GraphQL IDs.
+    const shopifyIds = uniqueIds.map(
+      (id) => `gid://shopify/Customer/${id}`
+    );
+
+    const endpoint =
+      `https://${shop}/admin/api/2026-04/graphql.json`;
+
+    const customerResponse = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Shopify-Access-Token": tokenData.access_token,
+      },
+      body: JSON.stringify({
+        query: `
+          query GetGameCustomers($ids: [ID!]!) {
+            nodes(ids: $ids) {
+              ... on Customer {
+                id
+                displayName
+                firstName
+                lastName
+                email
+              }
+            }
+          }
+        `,
+        variables: {
+          ids: shopifyIds,
+        },
+      }),
+      cache: "no-store",
+    });
+
+    const customerData = await customerResponse.json();
+
+    if (!customerResponse.ok || customerData.errors) {
+      console.error(
+        "Shopify game customer lookup failed:",
+        customerData.errors
+      );
+
+      throw new Error("Unable to retrieve Shopify customer details");
+    }
+
+    for (const customer of customerData.data?.nodes || []) {
+      if (!customer) continue;
+
+      const originalId = normalizeCustomerId(customer.id);
+
+      const firstAndLastName = [
+        customer.firstName,
+        customer.lastName,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
+      const name =
+        customer.displayName?.trim() ||
+        firstAndLastName ||
+        "Unnamed customer";
+
+      result.set(originalId, {
+        name,
+        email: customer.email || "",
+      });
+    }
+
+    return result;
+  } catch (error) {
+    // Do not prevent the game management panel from loading
+    // if Shopify customer details are temporarily unavailable.
+    console.error(
+      "Reflex Tap Shopify customer lookup error:",
+      error
+    );
+
+    return result;
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
+    // Verify the existing Owners session.
     if (!verifyOwnerSession(request)) {
       return jsonError("Owner access required", 401);
     }
@@ -153,6 +306,7 @@ export async function GET(request: NextRequest) {
       challenge.id
     )}`;
 
+    // Retrieve statistics, winner records and recent attempts.
     const [
       totalAttempts,
       totalWinners,
@@ -164,15 +318,19 @@ export async function GET(request: NextRequest) {
       getExactCount(
         `game_attempts?select=id&${challengeFilter}`
       ),
+
       getExactCount(
         `game_winners?select=id&${challengeFilter}`
       ),
+
       getExactCount(
         `game_winners?select=id&${challengeFilter}&prize_claimed=eq.true`
       ),
+
       getExactCount(
         `game_winners?select=id&${challengeFilter}&prize_claimed=eq.false`
       ),
+
       supabaseRequest<Winner[]>(
         "game_winners" +
           "?select=id,attempt_id,customer_id,prize_name,won_at," +
@@ -180,6 +338,7 @@ export async function GET(request: NextRequest) {
           `&${challengeFilter}` +
           "&order=won_at.desc&limit=100"
       ),
+
       supabaseRequest<Attempt[]>(
         "game_attempts" +
           "?select=id,customer_id,started_at,stopped_at,elapsed_ms," +
@@ -189,18 +348,58 @@ export async function GET(request: NextRequest) {
       ),
     ]);
 
+    // Collect customer IDs from both sets of records.
+    const customerIds = [
+      ...recentWinners.map((winner) => winner.customer_id),
+      ...recentAttempts.map((attempt) => attempt.customer_id),
+    ];
+
+    // Look up matching Shopify customer details.
+    const customerDetails =
+      await getShopifyCustomerDetails(customerIds);
+
+    // Attach customer names and emails to winner records.
+    const winnersWithCustomers = recentWinners.map((winner) => {
+      const customer = customerDetails.get(
+        normalizeCustomerId(winner.customer_id)
+      );
+
+      return {
+        ...winner,
+        customer_name:
+          customer?.name || "Customer details unavailable",
+        customer_email: customer?.email || "",
+      };
+    });
+
+    // Attach customer names and emails to attempt records.
+    const attemptsWithCustomers = recentAttempts.map((attempt) => {
+      const customer = customerDetails.get(
+        normalizeCustomerId(attempt.customer_id)
+      );
+
+      return {
+        ...attempt,
+        customer_name:
+          customer?.name || "Customer details unavailable",
+        customer_email: customer?.email || "",
+      };
+    });
+
     return NextResponse.json(
       {
         success: true,
         challenge,
+
         stats: {
           totalAttempts,
           totalWinners,
           claimedWinners,
           unclaimedWinners,
         },
-        recentWinners,
-        recentAttempts,
+
+        recentWinners: winnersWithCustomers,
+        recentAttempts: attemptsWithCustomers,
       },
       {
         headers: {
@@ -210,6 +409,7 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     console.error("Reflex Tap owner GET error:", error);
+
     return jsonError(
       "Unable to load Reflex Tap Challenge management data.",
       500
@@ -242,7 +442,9 @@ export async function PATCH(request: NextRequest) {
       !game_name.trim() ||
       game_name.trim().length > 100
     ) {
-      return jsonError("Enter a valid game name (maximum 100 characters).");
+      return jsonError(
+        "Enter a valid game name (maximum 100 characters)."
+      );
     }
 
     if (typeof is_active !== "boolean") {
@@ -254,7 +456,9 @@ export async function PATCH(request: NextRequest) {
       target_ms < 1 ||
       target_ms > 60000
     ) {
-      return jsonError("Target time must be between 1 and 60,000 ms.");
+      return jsonError(
+        "Target time must be between 1 and 60,000 ms."
+      );
     }
 
     if (
@@ -271,7 +475,9 @@ export async function PATCH(request: NextRequest) {
       (typeof prize_description !== "string" ||
         prize_description.length > 1000)
     ) {
-      return jsonError("Prize description must be 1,000 characters or fewer.");
+      return jsonError(
+        "Prize description must be 1,000 characters or fewer."
+      );
     }
 
     if (
@@ -287,14 +493,18 @@ export async function PATCH(request: NextRequest) {
       prize_stock !== null &&
       (!Number.isInteger(prize_stock) || prize_stock < 0)
     ) {
-      return jsonError("Prize stock must be zero or a positive whole number, or unlimited.");
+      return jsonError(
+        "Prize stock must be zero or a positive whole number, or unlimited."
+      );
     }
 
     if (
       max_winners !== null &&
       (!Number.isInteger(max_winners) || max_winners < 0)
     ) {
-      return jsonError("Maximum winners must be zero or a positive whole number, or unlimited.");
+      return jsonError(
+        "Maximum winners must be zero or a positive whole number, or unlimited."
+      );
     }
 
     if (
@@ -302,13 +512,18 @@ export async function PATCH(request: NextRequest) {
       cooldown_days < 0 ||
       cooldown_days > 3650
     ) {
-      return jsonError("Cooldown must be between 0 and 3,650 days.");
+      return jsonError(
+        "Cooldown must be between 0 and 3,650 days."
+      );
     }
 
     const challenge = await getChallenge();
 
     if (!challenge) {
-      return jsonError("The Reflex Tap Challenge configuration could not be found.", 404);
+      return jsonError(
+        "The Reflex Tap Challenge configuration could not be found.",
+        404
+      );
     }
 
     const updated = await supabaseRequest<Challenge[]>(
@@ -323,10 +538,12 @@ export async function PATCH(request: NextRequest) {
           is_active,
           target_ms,
           prize_name: prize_name.trim(),
+
           prize_description:
             typeof prize_description === "string"
               ? prize_description.trim() || null
               : null,
+
           prize_value: Number(prize_value.toFixed(2)),
           prize_stock,
           max_winners,
@@ -337,7 +554,9 @@ export async function PATCH(request: NextRequest) {
     );
 
     if (!updated?.[0]) {
-      throw new Error("Supabase did not return the updated challenge");
+      throw new Error(
+        "Supabase did not return the updated challenge"
+      );
     }
 
     return NextResponse.json({
@@ -347,6 +566,7 @@ export async function PATCH(request: NextRequest) {
     });
   } catch (error) {
     console.error("Reflex Tap owner PATCH error:", error);
+
     return jsonError(
       "Unable to save Reflex Tap Challenge settings.",
       500
