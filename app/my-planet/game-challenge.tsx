@@ -141,7 +141,7 @@ export default function GameChallenge() {
         <p style={styles.eyebrow}>PLANET HEALTH EXCLUSIVE</p>
 
         <h2 style={styles.heading}>
-          THE 10 SECOND
+          THE 10 SECOND TAP
           <br />
           CHALLENGE<span style={styles.fullStop}>.</span>
         </h2>
