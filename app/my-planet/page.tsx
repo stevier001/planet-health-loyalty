@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import BirthdayCard from "./birthday-card";
+import GameChallenge from "./game-challenge";
 
 type Dashboard = {
   success: boolean;
@@ -231,7 +232,11 @@ export default function MyPlanetPage() {
         )}
       </section>
 
+      {/* BIRTHDAY REWARDS */}
       <BirthdayCard dateOfBirth={customer.dateOfBirth || null} />
+
+      {/* THE 10 SECOND CHALLENGE */}
+      <GameChallenge />
 
       <footer style={styles.footer}>
         PLANET HEALTH · YOUR MEMBERSHIP, ALL IN ONE PLACE.
