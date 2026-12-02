@@ -1,6 +1,6 @@
 
 "use client";
-
+import ReflexTapManagement from "./reflex-tap-management";
 import { useEffect, useRef, useState } from "react";
 import BirthdayInsights from "./birthday-insights";
 import BirthdayManagement from "./birthday-management";
@@ -634,7 +634,8 @@ export default function OwnersDashboard() {
 
             {/* STAFF MANAGEMENT */}
             <StaffManagement />
-
+            {/* REFLEX TAP CHALLENGE */}
+            <ReflexTapManagement />    
             {/* CUSTOMER OVERVIEW */}
             <section style={styles.section}>
               <div style={styles.sectionHeader}>
