@@ -23,7 +23,12 @@ type Stats = {
   unclaimedWinners: number;
 };
 
-type Winner = {
+type CustomerDetails = {
+  customer_name?: string;
+  customer_email?: string;
+};
+
+type Winner = CustomerDetails & {
   id: string;
   attempt_id: string;
   customer_id: string;
@@ -34,7 +39,7 @@ type Winner = {
   prize_claimed_at: string | null;
 };
 
-type Attempt = {
+type Attempt = CustomerDetails & {
   id: string;
   customer_id: string;
   started_at: string;
@@ -118,15 +123,43 @@ function formatDate(value: string | null) {
   });
 }
 
-function shortCustomerId(value: string) {
-  if (!value) return "Unknown";
+function CustomerDisplay({
+  name,
+  email,
+}: {
+  name?: string;
+  email?: string;
+}) {
+  return (
+    <div style={{ minWidth: 150 }}>
+      <div style={{ fontWeight: 800, color: "#111" }}>
+        {name || "Customer details unavailable"}
+      </div>
 
-  const parts = value.split("/");
-  const finalPart = parts[parts.length - 1];
-
-  return finalPart.length > 18
-    ? `…${finalPart.slice(-12)}`
-    : finalPart;
+      {email ? (
+        <div
+          style={{
+            color: "#888",
+            fontSize: 11,
+            marginTop: 4,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {email}
+        </div>
+      ) : (
+        <div
+          style={{
+            color: "#aaa",
+            fontSize: 11,
+            marginTop: 4,
+          }}
+        >
+          No email available
+        </div>
+      )}
+    </div>
+  );
 }
 
 function StatCard({
@@ -832,7 +865,7 @@ export default function ReflexTapManagement() {
               <thead>
                 <tr style={{ background: "#f5f3ef" }}>
                   {[
-                    "Customer ID",
+                    "Customer",
                     "Prize",
                     "Date won",
                     "Claim status",
@@ -863,14 +896,20 @@ export default function ReflexTapManagement() {
                     }}
                   >
                     <td style={{ padding: 12 }}>
-                      {shortCustomerId(winner.customer_id)}
+                      <CustomerDisplay
+                        name={winner.customer_name}
+                        email={winner.customer_email}
+                      />
                     </td>
+
                     <td style={{ padding: 12 }}>
                       {winner.prize_name}
                     </td>
+
                     <td style={{ padding: 12, whiteSpace: "nowrap" }}>
                       {formatDate(winner.won_at)}
                     </td>
+
                     <td style={{ padding: 12 }}>
                       <span
                         style={{
@@ -889,9 +928,11 @@ export default function ReflexTapManagement() {
                         {winner.prize_claimed ? "CLAIMED" : "UNCLAIMED"}
                       </span>
                     </td>
+
                     <td style={{ padding: 12, whiteSpace: "nowrap" }}>
                       {formatDate(winner.prize_claimed_at)}
                     </td>
+
                     <td style={{ padding: 12, whiteSpace: "nowrap" }}>
                       {formatDate(winner.eligible_again_at)}
                     </td>
@@ -929,7 +970,7 @@ export default function ReflexTapManagement() {
               <thead>
                 <tr style={{ background: "#f5f3ef" }}>
                   {[
-                    "Customer ID",
+                    "Customer",
                     "Date",
                     "Result",
                     "Target",
@@ -960,22 +1001,30 @@ export default function ReflexTapManagement() {
                     }}
                   >
                     <td style={{ padding: 12 }}>
-                      {shortCustomerId(attempt.customer_id)}
+                      <CustomerDisplay
+                        name={attempt.customer_name}
+                        email={attempt.customer_email}
+                      />
                     </td>
+
                     <td style={{ padding: 12, whiteSpace: "nowrap" }}>
                       {formatDate(attempt.started_at)}
                     </td>
+
                     <td style={{ padding: 12 }}>
                       {attempt.elapsed_ms === null
                         ? "—"
                         : `${Number(attempt.elapsed_ms).toLocaleString("en-GB")} ms`}
                     </td>
+
                     <td style={{ padding: 12 }}>
                       {attempt.target_ms.toLocaleString("en-GB")} ms
                     </td>
+
                     <td style={{ padding: 12 }}>
                       {attempt.is_winner ? "WINNER" : "—"}
                     </td>
+
                     <td style={{ padding: 12 }}>
                       {attempt.status}
                     </td>
