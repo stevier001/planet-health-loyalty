@@ -88,6 +88,47 @@ function getSupabaseHeaders(serviceKey: string) {
   };
 }
 
+// Count recorded wins for an individual prize.
+// Supabase performs an exact count without downloading every attempt.
+
+async function getPrizeWinCount(
+  baseUrl: string,
+  serviceKey: string,
+  prizeId: string
+): Promise<number> {
+  const params = new URLSearchParams({
+    prize_id: `eq.${prizeId}`,
+    outcome_type: "eq.prize",
+    select: "id",
+  });
+
+  const response = await fetch(
+    `${baseUrl}/rest/v1/spin_wheel_attempts?${params.toString()}`,
+    {
+      method: "HEAD",
+      headers: {
+        ...getSupabaseHeaders(serviceKey),
+        Prefer: "count=exact",
+        Range: "0-0",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Unable to check win count for prize ${prizeId}`);
+  }
+
+  const contentRange = response.headers.get("content-range");
+  const match = contentRange?.match(/\/(\d+|\*)$/);
+
+  if (!match || match[1] === "*") {
+    throw new Error(`Unable to read exact win count for prize ${prizeId}`);
+  }
+
+  return Number(match[1]);
+}
+
 // GET: Load the wheel and the customer's current status.
 
 export async function GET(request: NextRequest) {
@@ -141,7 +182,6 @@ export async function GET(request: NextRequest) {
     const config = configs[0];
 
     // 2. Load all active owner-managed prize slots (1–10).
-    // There are no artificial losing sections.
 
     const prizeParams = new URLSearchParams({
       is_active: "eq.true",
@@ -162,7 +202,65 @@ export async function GET(request: NextRequest) {
 
     const prizes = await prizeResponse.json();
 
-    // 3. Count today's spins for this customer.
+    // 3. Filter out prizes that have reached their stock or winner limit.
+    // Unlimited limits are represented by NULL.
+
+    const activePrizes = (
+      Array.isArray(prizes) ? prizes : []
+    ).filter(
+      (prize: { slot_number: number }) =>
+        Number(prize.slot_number) >= 1 &&
+        Number(prize.slot_number) <= 10
+    );
+
+    const availabilityChecks = await Promise.all(
+      activePrizes.map(async (prize: {
+        id: string;
+        prize_stock: number | null;
+        max_winners: number | null;
+      }) => {
+        const hasStockLimit = prize.prize_stock !== null;
+        const hasWinnerLimit = prize.max_winners !== null;
+
+        // No limits means the prize is available without a count query.
+
+        if (!hasStockLimit && !hasWinnerLimit) {
+          return {
+            id: prize.id,
+            available: true,
+          };
+        }
+
+        const wins = await getPrizeWinCount(
+          baseUrl,
+          serviceKey,
+          prize.id
+        );
+
+        const stockAvailable =
+          !hasStockLimit || wins < Number(prize.prize_stock);
+
+        const winnerLimitAvailable =
+          !hasWinnerLimit || wins < Number(prize.max_winners);
+
+        return {
+          id: prize.id,
+          available: stockAvailable && winnerLimitAvailable,
+        };
+      })
+    );
+
+    const availablePrizeIds = new Set(
+      availabilityChecks
+        .filter((check) => check.available)
+        .map((check) => check.id)
+    );
+
+    const availablePrizes = activePrizes.filter(
+      (prize: { id: string }) => availablePrizeIds.has(prize.id)
+    );
+
+    // 4. Count today's spins for this customer.
 
     const attemptsParams = new URLSearchParams({
       customer_id: `eq.${customerGid}`,
@@ -188,7 +286,7 @@ export async function GET(request: NextRequest) {
     const dailyLimit = Number(config.daily_free_spins);
     const spinsRemaining = Math.max(0, dailyLimit - spinsUsed);
 
-    // 4. Check the customer's latest prize win.
+    // 5. Check the customer's latest prize win.
 
     const winParams = new URLSearchParams({
       customer_id: `eq.${customerGid}`,
@@ -216,38 +314,30 @@ export async function GET(request: NextRequest) {
       !eligibleAgainAt ||
       new Date(eligibleAgainAt).getTime() <= Date.now();
 
-    // 5. Return the real prize sections only.
+    // 6. Return only prizes that are currently available.
 
-    const prizeSections = (
-      Array.isArray(prizes) ? prizes : []
-    )
-      .filter(
-        (prize: { slot_number: number }) =>
-          Number(prize.slot_number) >= 1 &&
-          Number(prize.slot_number) <= 10
-      )
-      .map(
-        (prize: {
-          id: string;
-          slot_number: number;
-          prize_name: string;
-          prize_description: string | null;
-          probability_weight: number;
-          prize_stock: number | null;
-          max_winners: number | null;
-          prize_value: number;
-        }) => ({
-          id: prize.id,
-          sectionNumber: Number(prize.slot_number),
-          type: "prize",
-          prizeName: prize.prize_name,
-          description: prize.prize_description,
-          probabilityWeight: Number(prize.probability_weight),
-          prizeStock: prize.prize_stock,
-          maxWinners: prize.max_winners,
-          prizeValue: Number(prize.prize_value),
-        })
-      );
+    const prizeSections = availablePrizes.map(
+      (prize: {
+        id: string;
+        slot_number: number;
+        prize_name: string;
+        prize_description: string | null;
+        probability_weight: number;
+        prize_stock: number | null;
+        max_winners: number | null;
+        prize_value: number;
+      }) => ({
+        id: prize.id,
+        sectionNumber: Number(prize.slot_number),
+        type: "prize",
+        prizeName: prize.prize_name,
+        description: prize.prize_description,
+        probabilityWeight: Number(prize.probability_weight),
+        prizeStock: prize.prize_stock,
+        maxWinners: prize.max_winners,
+        prizeValue: Number(prize.prize_value),
+      })
+    );
 
     return NextResponse.json(
       {
@@ -261,7 +351,10 @@ export async function GET(request: NextRequest) {
         customer: {
           spinsUsed,
           spinsRemaining,
-          canSpin: Boolean(config.is_active) && spinsRemaining > 0,
+          canSpin:
+            Boolean(config.is_active) &&
+            spinsRemaining > 0 &&
+            prizeSections.length > 0,
           canWin,
           eligibleAgainAt,
         },
