@@ -1,0 +1,414 @@
+
+import { NextRequest, NextResponse } from "next/server";
+import { verifyOwnerSession } from "../../../../lib/owners-auth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type SpinWheelConfig = {
+  id: string;
+  is_active: boolean;
+  daily_free_spins: number;
+  cooldown_days: number;
+  better_luck_weight: number;
+};
+
+type Prize = {
+  id: string;
+  slot_number: number;
+  prize_name: string;
+  prize_description: string | null;
+  is_active: boolean;
+  probability_weight: number;
+  prize_stock: number | null;
+  max_winners: number | null;
+  prize_value: number;
+};
+
+type Attempt = {
+  id: string;
+  customer_id: string;
+  spun_at: string;
+  spin_date: string;
+  section_number: number;
+  outcome_type: "prize" | "no_win";
+  prize_name_snapshot: string | null;
+  prize_value_snapshot: number;
+  eligible_again_at: string | null;
+};
+
+type PrizeInput = {
+  slot_number: number;
+  prize_name: string;
+  prize_description: string | null;
+  is_active: boolean;
+  probability_weight: number;
+  prize_stock: number | null;
+  max_winners: number | null;
+  prize_value: number;
+};
+
+function jsonError(message: string, status = 400) {
+  return NextResponse.json(
+    { success: false, message },
+    { status }
+  );
+}
+
+function getSupabaseConfig() {
+  const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !key) {
+    throw new Error("Supabase settings are missing");
+  }
+
+  return { url, key };
+}
+
+async function supabaseRequest<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const { url, key } = getSupabaseConfig();
+
+  const response = await fetch(`${url}/rest/v1/${path}`, {
+    ...options,
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    const details = await response.text();
+    console.error("Spin Wheel Supabase error:", details);
+    throw new Error("Unable to retrieve or update Spin Wheel data");
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return response.json() as Promise<T>;
+}
+
+async function getExactCount(path: string): Promise<number> {
+  const { url, key } = getSupabaseConfig();
+
+  const response = await fetch(`${url}/rest/v1/${path}`, {
+    method: "GET",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      Prefer: "count=exact",
+      Range: "0-0",
+    },
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    const details = await response.text();
+    console.error("Spin Wheel count error:", details);
+    throw new Error("Unable to retrieve Spin Wheel statistics");
+  }
+
+  const contentRange = response.headers.get("content-range");
+  const total = Number(contentRange?.split("/")[1]);
+
+  if (!Number.isFinite(total)) {
+    throw new Error("Unable to read Spin Wheel statistics");
+  }
+
+  return total;
+}
+
+async function getConfig(): Promise<SpinWheelConfig | null> {
+  const rows = await supabaseRequest<SpinWheelConfig[]>(
+    "spin_wheel_config" +
+      "?select=id,is_active,daily_free_spins,cooldown_days,better_luck_weight" +
+      "&singleton=eq.true&limit=1"
+  );
+
+  return rows[0] || null;
+}
+
+async function getPrizes(): Promise<Prize[]> {
+  const rows = await supabaseRequest<Prize[]>(
+    "spin_wheel_prizes" +
+      "?select=id,slot_number,prize_name,prize_description,is_active," +
+      "probability_weight,prize_stock,max_winners,prize_value" +
+      "&order=slot_number.asc"
+  );
+
+  // Always return six slots, including slots not yet configured.
+  return Array.from({ length: 6 }, (_, index) => {
+    const slotNumber = index + 1;
+    const existing = rows.find(
+      (prize) => prize.slot_number === slotNumber
+    );
+
+    return existing || {
+      id: "",
+      slot_number: slotNumber,
+      prize_name: "",
+      prize_description: null,
+      is_active: false,
+      probability_weight: 1,
+      prize_stock: null,
+      max_winners: null,
+      prize_value: 0,
+    };
+  });
+}
+
+function validatePrizes(value: unknown): PrizeInput[] | null {
+  if (!Array.isArray(value) || value.length !== 6) {
+    return null;
+  }
+
+  const prizes = value as Record<string, unknown>[];
+
+  const slots = prizes.map((prize) => prize.slot_number);
+
+  if (
+    slots.some(
+      (slot) =>
+        !Number.isInteger(slot) ||
+        Number(slot) < 1 ||
+        Number(slot) > 6
+    ) ||
+    new Set(slots).size !== 6
+  ) {
+    return null;
+  }
+
+  const validated: PrizeInput[] = [];
+
+  for (const prize of prizes) {
+    const {
+      slot_number,
+      prize_name,
+      prize_description,
+      is_active,
+      probability_weight,
+      prize_stock,
+      max_winners,
+      prize_value,
+    } = prize;
+
+    if (
+      typeof prize_name !== "string" ||
+      !prize_name.trim() ||
+      prize_name.trim().length > 100
+    ) {
+      return null;
+    }
+
+    if (
+      prize_description !== null &&
+      typeof prize_description !== "string"
+    ) {
+      return null;
+    }
+
+    if (
+      typeof prize_description === "string" &&
+      prize_description.length > 1000
+    ) {
+      return null;
+    }
+
+    if (typeof is_active !== "boolean") {
+      return null;
+    }
+
+    if (
+      typeof probability_weight !== "number" ||
+      !Number.isFinite(probability_weight) ||
+      probability_weight <= 0 ||
+      probability_weight > 1000000
+    ) {
+      return null;
+    }
+
+    if (
+      prize_stock !== null &&
+      (!Number.isInteger(prize_stock) || Number(prize_stock) < 0)
+    ) {
+      return null;
+    }
+
+    if (
+      max_winners !== null &&
+      (!Number.isInteger(max_winners) || Number(max_winners) < 0)
+    ) {
+      return null;
+    }
+
+    if (
+      typeof prize_value !== "number" ||
+      !Number.isFinite(prize_value) ||
+      prize_value < 0 ||
+      prize_value > 1000000
+    ) {
+      return null;
+    }
+
+    validated.push({
+      slot_number: Number(slot_number),
+      prize_name: prize_name.trim(),
+      prize_description:
+        typeof prize_description === "string"
+          ? prize_description.trim() || null
+          : null,
+      is_active,
+      probability_weight,
+      prize_stock,
+      max_winners,
+      prize_value: Number(prize_value.toFixed(2)),
+    });
+  }
+
+  return validated.sort(
+    (a, b) => a.slot_number - b.slot_number
+  );
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    if (!verifyOwnerSession(request)) {
+      return jsonError("Owner access required", 401);
+    }
+
+    const config = await getConfig();
+
+    if (!config) {
+      return jsonError(
+        "Spin Wheel configuration could not be found.",
+        404
+      );
+    }
+
+    const [prizes, totalAttempts, totalWinners, recentAttempts, recentWinners] =
+      await Promise.all([
+        getPrizes(),
+
+        getExactCount("spin_wheel_attempts?select=id"),
+
+        getExactCount(
+          "spin_wheel_attempts?select=id&outcome_type=eq.prize"
+        ),
+
+        supabaseRequest<Attempt[]>(
+          "spin_wheel_attempts" +
+            "?select=id,customer_id,spun_at,spin_date,section_number," +
+            "outcome_type,prize_name_snapshot,prize_value_snapshot," +
+            "eligible_again_at" +
+            "&order=spun_at.desc&limit=50"
+        ),
+
+        supabaseRequest<Attempt[]>(
+          "spin_wheel_attempts" +
+            "?select=id,customer_id,spun_at,spin_date,section_number," +
+            "outcome_type,prize_name_snapshot,prize_value_snapshot," +
+            "eligible_again_at" +
+            "&outcome_type=eq.prize" +
+            "&order=spun_at.desc&limit=100"
+        ),
+      ]);
+
+    return NextResponse.json(
+      {
+        success: true,
+        config,
+        prizes,
+        stats: {
+          totalAttempts,
+          totalWinners,
+          totalNoWins: totalAttempts - totalWinners,
+        },
+        recentAttempts,
+        recentWinners,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
+  } catch (error) {
+    console.error("Spin Wheel owner GET error:", error);
+
+    return jsonError(
+      "Unable to load Spin Wheel management data.",
+      500
+    );
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    if (!verifyOwnerSession(request)) {
+      return jsonError("Owner access required", 401);
+    }
+
+    const body = await request.json();
+
+    if (typeof body.is_active !== "boolean") {
+      return jsonError("Choose whether the Spin Wheel is active.");
+    }
+
+    const prizes = validatePrizes(body.prizes);
+
+    if (!prizes) {
+      return jsonError(
+        "Check all six prize slots. Each needs a valid name, probability weight and prize settings."
+      );
+    }
+
+    const result = await supabaseRequest<{
+      success: boolean;
+      message: string;
+    }>(
+      "rpc/save_spin_wheel_owner_settings",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          p_is_active: body.is_active,
+          p_prizes: prizes,
+        }),
+      }
+    );
+
+    if (!result?.success) {
+      throw new Error("Supabase did not confirm the settings save");
+    }
+
+    const [config, savedPrizes] = await Promise.all([
+      getConfig(),
+      getPrizes(),
+    ]);
+
+    if (!config) {
+      throw new Error("Saved configuration could not be retrieved");
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Spin Wheel settings saved successfully.",
+      config,
+      prizes: savedPrizes,
+    });
+  } catch (error) {
+    console.error("Spin Wheel owner PATCH error:", error);
+
+    return jsonError(
+      "Unable to save Spin Wheel settings. Please check your entries and try again.",
+      500
+    );
+  }
+}
