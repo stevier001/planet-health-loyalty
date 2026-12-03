@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import BirthdayCard from "./birthday-card";
 import GameChallenge from "./game-challenge";
+import SpinWheel from "./spin-wheel";
 
 type Dashboard = {
   success: boolean;
@@ -234,6 +235,9 @@ export default function MyPlanetPage() {
 
       {/* BIRTHDAY REWARDS */}
       <BirthdayCard dateOfBirth={customer.dateOfBirth || null} />
+
+      {/* SPIN THE WHEEL */}
+      <SpinWheel />
 
       {/* THE 10 SECOND CHALLENGE */}
       <GameChallenge />
