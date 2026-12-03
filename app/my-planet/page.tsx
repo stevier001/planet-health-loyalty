@@ -234,13 +234,15 @@ export default function MyPlanetPage() {
       </section>
 
       {/* BIRTHDAY REWARDS */}
-      <BirthdayCard dateOfBirth={customer.dateOfBirth || null} />
+<BirthdayCard dateOfBirth={customer.dateOfBirth || null} />
 
-      {/* SPIN THE WHEEL */}
-      <SpinWheel />
+{/* THE 10 SECOND CHALLENGE */}
+<GameChallenge />
 
-      {/* THE 10 SECOND CHALLENGE */}
-      <GameChallenge />
+{/* SPIN THE WHEEL */}
+<div style={{ marginTop: "24px" }}>
+  <SpinWheel />
+</div>
 
       <footer style={styles.footer}>
         PLANET HEALTH · YOUR MEMBERSHIP, ALL IN ONE PLACE.
