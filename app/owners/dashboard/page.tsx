@@ -1,4 +1,3 @@
-
 "use client";
 import SpinWheelManagement from "./spin-wheel-management";
 import ReflexTapManagement from "./reflex-tap-management";
@@ -618,14 +617,15 @@ export default function OwnersDashboard() {
                 </p>
               )}
             </section>
+
             {/* WALLET ANALYTICS */}
-<WalletAnalytics customers={data.customers} />
+            <WalletAnalytics customers={data.customers} />
 
-{/* STAFF ACTIVITY HISTORY */}
-<StaffActivityHistory customers={data.customers} />
+            {/* STAFF ACTIVITY HISTORY */}
+            <StaffActivityHistory customers={data.customers} />
 
-{/* BIRTHDAY INSIGHTS */}
-<BirthdayInsights customers={loyaltyCustomers} />
+            {/* BIRTHDAY INSIGHTS */}
+            <BirthdayInsights customers={loyaltyCustomers} />
 
             {/* BIRTHDAY MANAGEMENT */}
             <BirthdayManagement
@@ -635,10 +635,13 @@ export default function OwnersDashboard() {
 
             {/* STAFF MANAGEMENT */}
             <StaffManagement />
+
             {/* REFLEX TAP CHALLENGE */}
             <ReflexTapManagement />
+
             {/* SPIN THE WHEEL */}
-            <SpinWheelManagement />    
+            <SpinWheelManagement />
+
             {/* CUSTOMER OVERVIEW */}
             <section style={styles.section}>
               <div style={styles.sectionHeader}>
