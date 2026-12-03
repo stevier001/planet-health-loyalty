@@ -147,6 +147,7 @@ async function getPrizes(): Promise<Prize[]> {
   // Always return six slots, including slots not yet configured.
   return Array.from({ length: 6 }, (_, index) => {
     const slotNumber = index + 1;
+
     const existing = rows.find(
       (prize) => prize.slot_number === slotNumber
     );
@@ -237,14 +238,16 @@ function validatePrizes(value: unknown): PrizeInput[] | null {
 
     if (
       prize_stock !== null &&
-      (!Number.isInteger(prize_stock) || Number(prize_stock) < 0)
+      (!Number.isInteger(prize_stock) ||
+        Number(prize_stock) < 0)
     ) {
       return null;
     }
 
     if (
       max_winners !== null &&
-      (!Number.isInteger(max_winners) || Number(max_winners) < 0)
+      (!Number.isInteger(max_winners) ||
+        Number(max_winners) < 0)
     ) {
       return null;
     }
@@ -259,25 +262,28 @@ function validatePrizes(value: unknown): PrizeInput[] | null {
     }
 
     validated.push({
-  slot_number: Number(slot_number),
-  prize_name: prize_name.trim(),
-  prize_description:
-    typeof prize_description === "string"
-      ? prize_description.trim() || null
-      : null,
-  is_active,
-  probability_weight,
-  prize_stock:
-    prize_stock === null ? null : Number(prize_stock),
-  max_winners:
-    max_winners === null ? null : Number(max_winners),
-  prize_value: Number(prize_value.toFixed(2)),
-});
+      slot_number: Number(slot_number),
+      prize_name: prize_name.trim(),
+      prize_description:
+        typeof prize_description === "string"
+          ? prize_description.trim() || null
+          : null,
+      is_active,
+      probability_weight,
+      prize_stock:
+        prize_stock === null ? null : Number(prize_stock),
+      max_winners:
+        max_winners === null ? null : Number(max_winners),
+      prize_value: Number(prize_value.toFixed(2)),
+    });
+  }
 
   return validated.sort(
     (a, b) => a.slot_number - b.slot_number
   );
 }
+
+// GET: Load owner settings, statistics and recent activity.
 
 export async function GET(request: NextRequest) {
   try {
@@ -294,33 +300,38 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const [prizes, totalAttempts, totalWinners, recentAttempts, recentWinners] =
-      await Promise.all([
-        getPrizes(),
+    const [
+      prizes,
+      totalAttempts,
+      totalWinners,
+      recentAttempts,
+      recentWinners,
+    ] = await Promise.all([
+      getPrizes(),
 
-        getExactCount("spin_wheel_attempts?select=id"),
+      getExactCount("spin_wheel_attempts?select=id"),
 
-        getExactCount(
-          "spin_wheel_attempts?select=id&outcome_type=eq.prize"
-        ),
+      getExactCount(
+        "spin_wheel_attempts?select=id&outcome_type=eq.prize"
+      ),
 
-        supabaseRequest<Attempt[]>(
-          "spin_wheel_attempts" +
-            "?select=id,customer_id,spun_at,spin_date,section_number," +
-            "outcome_type,prize_name_snapshot,prize_value_snapshot," +
-            "eligible_again_at" +
-            "&order=spun_at.desc&limit=50"
-        ),
+      supabaseRequest<Attempt[]>(
+        "spin_wheel_attempts" +
+          "?select=id,customer_id,spun_at,spin_date,section_number," +
+          "outcome_type,prize_name_snapshot,prize_value_snapshot," +
+          "eligible_again_at" +
+          "&order=spun_at.desc&limit=50"
+      ),
 
-        supabaseRequest<Attempt[]>(
-          "spin_wheel_attempts" +
-            "?select=id,customer_id,spun_at,spin_date,section_number," +
-            "outcome_type,prize_name_snapshot,prize_value_snapshot," +
-            "eligible_again_at" +
-            "&outcome_type=eq.prize" +
-            "&order=spun_at.desc&limit=100"
-        ),
-      ]);
+      supabaseRequest<Attempt[]>(
+        "spin_wheel_attempts" +
+          "?select=id,customer_id,spun_at,spin_date,section_number," +
+          "outcome_type,prize_name_snapshot,prize_value_snapshot," +
+          "eligible_again_at" +
+          "&outcome_type=eq.prize" +
+          "&order=spun_at.desc&limit=100"
+      ),
+    ]);
 
     return NextResponse.json(
       {
@@ -350,6 +361,8 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+// PATCH: Save owner settings securely through Supabase.
 
 export async function PATCH(request: NextRequest) {
   try {
