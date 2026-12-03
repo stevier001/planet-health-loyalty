@@ -7,7 +7,7 @@ type SpinPrize = {
   id: string;
   slot_number: number;
   prize_name: string;
-  prize_description: string;
+  prize_description: string | null;
   is_active: boolean;
   probability_weight: number;
   prize_stock: number | null;
@@ -256,9 +256,9 @@ export default function SpinWheelManagement() {
         cooldown_days: config.cooldown_days,
         prizes: prizes.map((prize) => ({
           slot_number: prize.slot_number,
-          prize_name: prize.prize_name.trim(),
+          prize_name: (prize.prize_name ?? "").trim(),
           prize_description:
-            prize.prize_description.trim() || null,
+         (prize.prize_description ?? "").trim() || null,
           is_active: prize.is_active,
           probability_weight: prize.probability_weight,
           prize_stock: prize.prize_stock,
