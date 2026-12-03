@@ -50,11 +50,13 @@ const COLOURS = [
   "#E7E1D9",
   "#75B9A8",
   "#D9A0A0",
-  "#45E017",
-  "#111111",
-  "#F4C542",
-  "#E7E1D9",
+  "#A8D8F0",
+  "#F0A44B",
+  "#9D8BD8",
+  "#C5E1A5",
 ];
+
+const SPIN_DURATION = 5200;
 
 export default function SpinWheel() {
   const [data, setData] = useState<WheelData | null>(null);
@@ -97,23 +99,37 @@ export default function SpinWheel() {
     loadWheel();
   }, [loadWheel]);
 
+  // Use the actual prize sections supplied by the customer API.
+  // No artificial losing sections are added here.
+
   const sections = useMemo(() => {
-    return (data?.sections || []).filter(
-      (section) =>
-        Number.isFinite(section.probabilityWeight) &&
-        section.probabilityWeight > 0
-    );
+    return (data?.sections || [])
+      .filter(
+        (section) =>
+          Number.isInteger(section.sectionNumber) &&
+          section.sectionNumber >= 1 &&
+          section.sectionNumber <= 10 &&
+          Number.isFinite(section.probabilityWeight) &&
+          section.probabilityWeight > 0
+      )
+      .sort((a, b) => a.sectionNumber - b.sectionNumber);
   }, [data]);
 
-  const totalWeight = sections.reduce(
-    (total, section) => total + section.probabilityWeight,
-    0
+  const totalWeight = useMemo(
+    () =>
+      sections.reduce(
+        (total, section) => total + section.probabilityWeight,
+        0
+      ),
+    [sections]
   );
+
+  // Each prize's visual segment reflects its configured probability weight.
 
   const segments = useMemo(() => {
     let currentAngle = 0;
 
-    return sections.map((section, index) => {
+    return sections.map((section) => {
       const angle =
         totalWeight > 0
           ? (section.probabilityWeight / totalWeight) * 360
@@ -121,7 +137,7 @@ export default function SpinWheel() {
 
       const segment = {
         ...section,
-        colour: COLOURS[index % COLOURS.length],
+        colour: COLOURS[(section.sectionNumber - 1) % COLOURS.length],
         startAngle: currentAngle,
         angle,
         midpoint: currentAngle + angle / 2,
@@ -151,7 +167,8 @@ export default function SpinWheel() {
       spinning ||
       loading ||
       !data?.customer.canSpin ||
-      !data.game.isActive
+      !data.game.isActive ||
+      segments.length === 0
     ) {
       return;
     }
@@ -176,6 +193,8 @@ export default function SpinWheel() {
         throw new Error(json.error || "Unable to spin the wheel.");
       }
 
+      // Supabase decides the result. The wheel only visualises it.
+
       const winningSegment = segments.find(
         (segment) => segment.sectionNumber === json.sectionNumber
       );
@@ -186,9 +205,11 @@ export default function SpinWheel() {
         );
       }
 
-      // Rotate the wheel so the returned section lands beneath the pointer.
+      // Rotate the server-selected section beneath the top pointer.
+
       const targetAngle = 360 - winningSegment.midpoint;
       const currentAngle = ((rotation % 360) + 360) % 360;
+
       const adjustment =
         ((targetAngle - currentAngle) % 360 + 360) % 360;
 
@@ -196,18 +217,20 @@ export default function SpinWheel() {
 
       setRotation(nextRotation);
 
-      // Allow the wheel animation to finish before showing the result.
+      // Wait until the animation finishes before revealing the result.
+
       window.setTimeout(async () => {
         setResult(json);
         setSpinning(false);
         await loadWheel();
-      }, 5200);
+      }, SPIN_DURATION);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "Something went wrong. Please try again."
       );
+
       setSpinning(false);
       await loadWheel();
     }
@@ -246,6 +269,16 @@ export default function SpinWheel() {
 
   if (!data) return null;
 
+  const hasPrizes = segments.length > 0;
+
+  const resultIsPrize =
+    result?.outcomeType === "prize" ||
+    (result?.outcomeType === undefined && result?.prizeAwarded === true);
+
+  const resultIsNoWin =
+    result?.outcomeType === "no_win" ||
+    (result?.outcomeType === undefined && result?.prizeAwarded === false);
+
   return (
     <section style={styles.card}>
       <div style={styles.top}>
@@ -267,6 +300,10 @@ export default function SpinWheel() {
         <div style={styles.notice}>
           The Spin the Wheel game isn't available just yet. Check back soon!
         </div>
+      ) : !hasPrizes ? (
+        <div style={styles.notice}>
+          The Spin the Wheel game is getting ready. Please check back soon!
+        </div>
       ) : (
         <>
           <div style={styles.wheelArea}>
@@ -278,7 +315,7 @@ export default function SpinWheel() {
                 background: wheelBackground,
                 transform: `rotate(${rotation}deg)`,
                 transition: spinning
-                  ? "transform 5.2s cubic-bezier(0.12, 0.75, 0.12, 1)"
+                  ? `transform ${SPIN_DURATION / 1000}s cubic-bezier(0.12, 0.75, 0.12, 1)`
                   : "none",
               }}
             >
@@ -310,13 +347,15 @@ export default function SpinWheel() {
               {data.customer.spinsRemaining} of {data.game.dailyLimit} free
               spins remaining today
             </strong>
-            <span> Your spins reset every day at midnight UK time.</span>
+            <span>
+              Your spins reset every day at midnight UK time.
+            </span>
           </div>
 
           {!data.customer.canWin && eligibleDate && (
             <div style={styles.notice}>
-              You've already won a prize recently. You can spin again, but
-              you'll be eligible to win another prize from{" "}
+              You've already won a prize recently. You can still spin, but
+              you won't be eligible to win another prize until{" "}
               <strong>{eligibleDate}</strong>.
             </div>
           )}
@@ -324,22 +363,33 @@ export default function SpinWheel() {
           {result && (
             <div
               style={
-                result.prizeAwarded
+                resultIsPrize
                   ? styles.winResult
                   : styles.loseResult
               }
             >
               <p style={styles.resultEyebrow}>
-                {result.prizeAwarded ? "YOU'VE WON!" : "THE RESULT IS IN"}
+                {resultIsPrize
+                  ? "YOU'VE WON!"
+                  : "THE RESULT IS IN"}
               </p>
+
               <h3>
-                {result.prizeName || "Better luck next time"}
+                {resultIsNoWin
+                  ? "No prize this time"
+                  : result.prizeName || "Congratulations!"}
               </h3>
-              {result.prizeAwarded && (
-                <p>Congratulations! Enjoy your Planet Health reward.</p>
+
+              {resultIsPrize && (
+                <p>
+                  Congratulations! Enjoy your Planet Health reward.
+                </p>
               )}
-              {!result.prizeAwarded && (
-                <p>There's always another chance tomorrow!</p>
+
+              {resultIsNoWin && (
+                <p>
+                  There's always another chance. Keep enjoying your free spins!
+                </p>
               )}
             </div>
           )}
@@ -357,7 +407,11 @@ export default function SpinWheel() {
                   : "pointer",
             }}
             onClick={spin}
-            disabled={spinning || !data.customer.canSpin}
+            disabled={
+              spinning ||
+              !data.customer.canSpin ||
+              !hasPrizes
+            }
           >
             {spinning
               ? "Good luck..."
