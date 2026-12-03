@@ -144,8 +144,8 @@ async function getPrizes(): Promise<Prize[]> {
       "&order=slot_number.asc"
   );
 
-  // Always return six slots, including slots not yet configured.
-  return Array.from({ length: 6 }, (_, index) => {
+  // Always return all ten slots, including slots not yet configured.
+  return Array.from({ length: 10 }, (_, index) => {
     const slotNumber = index + 1;
 
     const existing = rows.find(
@@ -167,7 +167,7 @@ async function getPrizes(): Promise<Prize[]> {
 }
 
 function validatePrizes(value: unknown): PrizeInput[] | null {
-  if (!Array.isArray(value) || value.length !== 6) {
+  if (!Array.isArray(value) || value.length !== 10) {
     return null;
   }
 
@@ -180,9 +180,9 @@ function validatePrizes(value: unknown): PrizeInput[] | null {
       (slot) =>
         !Number.isInteger(slot) ||
         Number(slot) < 1 ||
-        Number(slot) > 6
+        Number(slot) > 10
     ) ||
-    new Set(slots).size !== 6
+    new Set(slots).size !== 10
   ) {
     return null;
   }
@@ -380,7 +380,7 @@ export async function PATCH(request: NextRequest) {
 
     if (!prizes) {
       return jsonError(
-        "Check all six prize slots. Each needs a valid name, probability weight and prize settings."
+        "Check all ten prize slots. Each needs a valid name, probability weight and prize settings."
       );
     }
 
