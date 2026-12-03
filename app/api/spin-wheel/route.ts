@@ -11,6 +11,25 @@ function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
+function getUKDate(): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+
+  if (!year || !month || !day) {
+    throw new Error("Unable to determine UK date");
+  }
+
+  return `${year}-${month}-${day}`;
+}
+
 async function getCustomerGid(
   request: NextRequest
 ): Promise<string | null> {
@@ -61,10 +80,213 @@ async function getCustomerGid(
   return sessions[0].customer_gid;
 }
 
+function getSupabaseHeaders(serviceKey: string) {
+  return {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+    "Content-Type": "application/json",
+  };
+}
+
+// GET: Load the wheel and the customer's current status.
+
+export async function GET(request: NextRequest) {
+  try {
+    const customerGid = await getCustomerGid(request);
+
+    if (!customerGid) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Please log in to My Planet.",
+        },
+        { status: 401 }
+      );
+    }
+
+    const supabaseUrl = process.env.SUPABASE_URL;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (!supabaseUrl || !serviceKey) {
+      throw new Error("Supabase configuration is missing");
+    }
+
+    const baseUrl = supabaseUrl.replace(/\/$/, "");
+    const headers = getSupabaseHeaders(serviceKey);
+    const ukDate = getUKDate();
+
+    // 1. Load the wheel configuration.
+
+    const configParams = new URLSearchParams({
+      singleton: "eq.true",
+      select: "is_active,daily_free_spins,cooldown_days,better_luck_weight",
+      limit: "1",
+    });
+
+    const configResponse = await fetch(
+      `${baseUrl}/rest/v1/spin_wheel_config?${configParams}`,
+      { headers, cache: "no-store" }
+    );
+
+    if (!configResponse.ok) {
+      throw new Error("Unable to load wheel configuration");
+    }
+
+    const configs = await configResponse.json();
+
+    if (!Array.isArray(configs) || configs.length !== 1) {
+      throw new Error("Spin Wheel configuration was not found");
+    }
+
+    const config = configs[0];
+
+    // 2. Load the six owner-managed prize slots.
+
+    const prizeParams = new URLSearchParams({
+      is_active: "eq.true",
+      select:
+        "id,slot_number,prize_name,prize_description,probability_weight,prize_stock,max_winners,prize_value",
+      order: "slot_number.asc",
+    });
+
+    const prizeResponse = await fetch(
+      `${baseUrl}/rest/v1/spin_wheel_prizes?${prizeParams}`,
+      { headers, cache: "no-store" }
+    );
+
+    if (!prizeResponse.ok) {
+      throw new Error("Unable to load wheel prizes");
+    }
+
+    const prizes = await prizeResponse.json();
+
+    // 3. Count today's spins for this customer.
+
+    const attemptsParams = new URLSearchParams({
+      customer_id: `eq.${customerGid}`,
+      spin_date: `eq.${ukDate}`,
+      select: "id",
+    });
+
+    const attemptsResponse = await fetch(
+      `${baseUrl}/rest/v1/spin_wheel_attempts?${attemptsParams}`,
+      { headers, cache: "no-store" }
+    );
+
+    if (!attemptsResponse.ok) {
+      throw new Error("Unable to load daily spin allowance");
+    }
+
+    const todayAttempts = await attemptsResponse.json();
+    const spinsUsed = Array.isArray(todayAttempts)
+      ? todayAttempts.length
+      : 0;
+
+    const dailyLimit = Number(config.daily_free_spins);
+    const spinsRemaining = Math.max(0, dailyLimit - spinsUsed);
+
+    // 4. Check the customer's latest prize win.
+
+    const winParams = new URLSearchParams({
+      customer_id: `eq.${customerGid}`,
+      outcome_type: "eq.prize",
+      select: "spun_at,eligible_again_at",
+      order: "spun_at.desc",
+      limit: "1",
+    });
+
+    const winResponse = await fetch(
+      `${baseUrl}/rest/v1/spin_wheel_attempts?${winParams}`,
+      { headers, cache: "no-store" }
+    );
+
+    if (!winResponse.ok) {
+      throw new Error("Unable to check prize eligibility");
+    }
+
+    const wins = await winResponse.json();
+    const latestWin = Array.isArray(wins) ? wins[0] : null;
+
+    const eligibleAgainAt = latestWin?.eligible_again_at || null;
+
+    const canWin =
+      !eligibleAgainAt ||
+      new Date(eligibleAgainAt).getTime() <= Date.now();
+
+    // 5. Return the wheel sections and customer status.
+
+    const prizeSections = (Array.isArray(prizes) ? prizes : []).map(
+      (prize: {
+        id: string;
+        slot_number: number;
+        prize_name: string;
+        prize_description: string | null;
+        probability_weight: number;
+        prize_stock: number | null;
+        max_winners: number | null;
+        prize_value: number;
+      }) => ({
+        id: prize.id,
+        sectionNumber: prize.slot_number,
+        type: "prize",
+        prizeName: prize.prize_name,
+        description: prize.prize_description,
+        probabilityWeight: Number(prize.probability_weight),
+        prizeStock: prize.prize_stock,
+        maxWinners: prize.max_winners,
+        prizeValue: Number(prize.prize_value),
+      })
+    );
+
+    const losingSections = [7, 8, 9, 10].map((sectionNumber) => ({
+      sectionNumber,
+      type: "no_win",
+      prizeName: "Better luck next time",
+      probabilityWeight: Number(config.better_luck_weight),
+    }));
+
+    return NextResponse.json(
+      {
+        success: true,
+        game: {
+          isActive: config.is_active,
+          dailyLimit,
+          cooldownDays: Number(config.cooldown_days),
+          ukDate,
+        },
+        customer: {
+          spinsUsed,
+          spinsRemaining,
+          canSpin: Boolean(config.is_active) && spinsRemaining > 0,
+          canWin,
+          eligibleAgainAt,
+        },
+        sections: [...prizeSections, ...losingSections],
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, private",
+          Pragma: "no-cache",
+        },
+      }
+    );
+  } catch (error) {
+    console.error("SPIN WHEEL: Load error", error);
+
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Unable to load the Spin Wheel. Please try again.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+// POST: Process a spin securely inside Supabase.
+
 export async function POST(request: NextRequest) {
   try {
-    // 1. Verify the existing My Planet customer session.
-
     const customerGid = await getCustomerGid(request);
 
     if (!customerGid) {
@@ -86,19 +308,11 @@ export async function POST(request: NextRequest) {
 
     const baseUrl = supabaseUrl.replace(/\/$/, "");
 
-    // 2. Process the spin securely inside Supabase.
-    // The customer ID comes from the verified session,
-    // never from the browser or request body.
-
     const spinResponse = await fetch(
       `${baseUrl}/rest/v1/rpc/process_spin_wheel`,
       {
         method: "POST",
-        headers: {
-          apikey: serviceKey,
-          Authorization: `Bearer ${serviceKey}`,
-          "Content-Type": "application/json",
-        },
+        headers: getSupabaseHeaders(serviceKey),
         body: JSON.stringify({
           p_customer_id: customerGid,
         }),
@@ -116,15 +330,12 @@ export async function POST(request: NextRequest) {
 
     const result = await spinResponse.json();
 
-    // 3. Return the result to the customer app.
-
     return NextResponse.json(result, {
       headers: {
         "Cache-Control": "no-store, private",
         Pragma: "no-cache",
       },
     });
-
   } catch (error) {
     console.error("SPIN WHEEL: Processing error", error);
 
