@@ -259,19 +259,20 @@ function validatePrizes(value: unknown): PrizeInput[] | null {
     }
 
     validated.push({
-      slot_number: Number(slot_number),
-      prize_name: prize_name.trim(),
-      prize_description:
-        typeof prize_description === "string"
-          ? prize_description.trim() || null
-          : null,
-      is_active,
-      probability_weight,
-      prize_stock,
-      max_winners,
-      prize_value: Number(prize_value.toFixed(2)),
-    });
-  }
+  slot_number: Number(slot_number),
+  prize_name: prize_name.trim(),
+  prize_description:
+    typeof prize_description === "string"
+      ? prize_description.trim() || null
+      : null,
+  is_active,
+  probability_weight,
+  prize_stock:
+    prize_stock === null ? null : Number(prize_stock),
+  max_winners:
+    max_winners === null ? null : Number(max_winners),
+  prize_value: Number(prize_value.toFixed(2)),
+});
 
   return validated.sort(
     (a, b) => a.slot_number - b.slot_number
