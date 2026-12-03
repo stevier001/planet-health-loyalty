@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
 
     const configParams = new URLSearchParams({
       singleton: "eq.true",
-      select: "is_active,daily_free_spins,cooldown_days,better_luck_weight",
+      select: "is_active,daily_free_spins,cooldown_days",
       limit: "1",
     });
 
@@ -140,10 +140,12 @@ export async function GET(request: NextRequest) {
 
     const config = configs[0];
 
-    // 2. Load the six owner-managed prize slots.
+    // 2. Load all active owner-managed prize slots (1–10).
+    // There are no artificial losing sections.
 
     const prizeParams = new URLSearchParams({
       is_active: "eq.true",
+      slot_number: "gte.1",
       select:
         "id,slot_number,prize_name,prize_description,probability_weight,prize_stock,max_winners,prize_value",
       order: "slot_number.asc",
@@ -178,6 +180,7 @@ export async function GET(request: NextRequest) {
     }
 
     const todayAttempts = await attemptsResponse.json();
+
     const spinsUsed = Array.isArray(todayAttempts)
       ? todayAttempts.length
       : 0;
@@ -213,37 +216,38 @@ export async function GET(request: NextRequest) {
       !eligibleAgainAt ||
       new Date(eligibleAgainAt).getTime() <= Date.now();
 
-    // 5. Return the wheel sections and customer status.
+    // 5. Return the real prize sections only.
 
-    const prizeSections = (Array.isArray(prizes) ? prizes : []).map(
-      (prize: {
-        id: string;
-        slot_number: number;
-        prize_name: string;
-        prize_description: string | null;
-        probability_weight: number;
-        prize_stock: number | null;
-        max_winners: number | null;
-        prize_value: number;
-      }) => ({
-        id: prize.id,
-        sectionNumber: prize.slot_number,
-        type: "prize",
-        prizeName: prize.prize_name,
-        description: prize.prize_description,
-        probabilityWeight: Number(prize.probability_weight),
-        prizeStock: prize.prize_stock,
-        maxWinners: prize.max_winners,
-        prizeValue: Number(prize.prize_value),
-      })
-    );
-
-    const losingSections = [7, 8, 9, 10].map((sectionNumber) => ({
-      sectionNumber,
-      type: "no_win",
-      prizeName: "Better luck next time",
-      probabilityWeight: Number(config.better_luck_weight),
-    }));
+    const prizeSections = (
+      Array.isArray(prizes) ? prizes : []
+    )
+      .filter(
+        (prize: { slot_number: number }) =>
+          Number(prize.slot_number) >= 1 &&
+          Number(prize.slot_number) <= 10
+      )
+      .map(
+        (prize: {
+          id: string;
+          slot_number: number;
+          prize_name: string;
+          prize_description: string | null;
+          probability_weight: number;
+          prize_stock: number | null;
+          max_winners: number | null;
+          prize_value: number;
+        }) => ({
+          id: prize.id,
+          sectionNumber: Number(prize.slot_number),
+          type: "prize",
+          prizeName: prize.prize_name,
+          description: prize.prize_description,
+          probabilityWeight: Number(prize.probability_weight),
+          prizeStock: prize.prize_stock,
+          maxWinners: prize.max_winners,
+          prizeValue: Number(prize.prize_value),
+        })
+      );
 
     return NextResponse.json(
       {
@@ -261,7 +265,7 @@ export async function GET(request: NextRequest) {
           canWin,
           eligibleAgainAt,
         },
-        sections: [...prizeSections, ...losingSections],
+        sections: prizeSections,
       },
       {
         headers: {
