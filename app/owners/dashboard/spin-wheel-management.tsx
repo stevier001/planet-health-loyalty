@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -19,7 +20,6 @@ type SpinConfig = {
   is_active: boolean;
   daily_free_spins: number;
   cooldown_days: number;
-  better_luck_weight: number;
 };
 
 type SpinAttempt = {
@@ -50,7 +50,7 @@ type SpinStats = {
 };
 
 const emptyPrizes: SpinPrize[] = Array.from(
-  { length: 6 },
+  { length: 10 },
   (_, index) => ({
     id: "",
     slot_number: index + 1,
@@ -69,7 +69,6 @@ const defaultConfig: SpinConfig = {
   is_active: false,
   daily_free_spins: 3,
   cooldown_days: 28,
-  better_luck_weight: 1,
 };
 
 export default function SpinWheelManagement() {
@@ -124,7 +123,7 @@ export default function SpinWheelManagement() {
         : [];
 
       setPrizes(
-        Array.from({ length: 6 }, (_, index) => {
+        Array.from({ length: 10 }, (_, index) => {
           const existing = loadedPrizes.find(
             (prize: SpinPrize) =>
               prize.slot_number === index + 1
@@ -222,15 +221,6 @@ export default function SpinWheelManagement() {
         );
       }
 
-      if (
-        !Number.isFinite(config.better_luck_weight) ||
-        config.better_luck_weight < 0
-      ) {
-        throw new Error(
-          "Enter a valid Better Luck probability weight."
-        );
-      }
-
       for (const prize of prizes) {
         if (
           !Number.isFinite(prize.probability_weight) ||
@@ -264,7 +254,6 @@ export default function SpinWheelManagement() {
         is_active: config.is_active,
         daily_free_spins: config.daily_free_spins,
         cooldown_days: config.cooldown_days,
-        better_luck_weight: config.better_luck_weight,
         prizes: prizes.map((prize) => ({
           slot_number: prize.slot_number,
           prize_name: prize.prize_name.trim(),
@@ -303,7 +292,7 @@ export default function SpinWheelManagement() {
 
       if (Array.isArray(data.prizes)) {
         setPrizes(
-          Array.from({ length: 6 }, (_, index) => {
+          Array.from({ length: 10 }, (_, index) => {
             const existing = data.prizes.find(
               (prize: SpinPrize) =>
                 prize.slot_number === index + 1
@@ -505,22 +494,6 @@ export default function SpinWheelManagement() {
                   style={styles.input}
                 />
               </Field>
-
-              <Field label="BETTER LUCK PROBABILITY WEIGHT">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={config.better_luck_weight}
-                  onChange={(event) =>
-                    updateConfig(
-                      "better_luck_weight",
-                      Number(event.target.value)
-                    )
-                  }
-                  style={styles.input}
-                />
-              </Field>
             </div>
 
             <div style={styles.info}>
@@ -539,14 +512,13 @@ export default function SpinWheelManagement() {
                 </h3>
 
                 <p style={styles.panelDescription}>
-                  Configure the six winning sections of the wheel.
-                  The other four sections are fixed as
-                  “Better luck next time”.
+                  Configure all ten prize sections of the wheel.
+                  Each section represents a real prize; there are no fixed losing sections.
                 </p>
               </div>
 
               <span style={styles.slotCount}>
-                6 PRIZE SLOTS
+                10 PRIZE SLOTS
               </span>
             </div>
 
@@ -801,7 +773,7 @@ export default function SpinWheelManagement() {
                         <td style={styles.td}>
                           {attempt.outcome_type === "prize"
                             ? attempt.prize_name_snapshot || "Prize won"
-                            : "Better luck next time"}
+                            : "No prize this time"}
                         </td>
 
                         <td style={styles.td}>
