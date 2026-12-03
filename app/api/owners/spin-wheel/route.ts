@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { verifyOwnerSession } from "../../../../lib/owners-auth";
 
@@ -144,7 +143,6 @@ async function getPrizes(): Promise<Prize[]> {
       "&order=slot_number.asc"
   );
 
-  // Always return all ten slots, including slots not yet configured.
   return Array.from({ length: 10 }, (_, index) => {
     const slotNumber = index + 1;
 
@@ -203,8 +201,8 @@ function validatePrizes(value: unknown): PrizeInput[] | null {
 
     if (
       typeof prize_name !== "string" ||
-      !prize_name.trim() ||
-      prize_name.trim().length > 100
+      prize_name.trim().length > 100 ||
+      (is_active === true && !prize_name.trim())
     ) {
       return null;
     }
@@ -380,7 +378,7 @@ export async function PATCH(request: NextRequest) {
 
     if (!prizes) {
       return jsonError(
-        "Check all ten prize slots. Each needs a valid name, probability weight and prize settings."
+        "Check all ten prize slots. Active prizes need a valid name, and every slot needs valid prize settings."
       );
     }
 
