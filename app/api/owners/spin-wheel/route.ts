@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { verifyOwnerSession } from "../../../../lib/owners-auth";
 
@@ -374,6 +375,26 @@ export async function PATCH(request: NextRequest) {
       return jsonError("Choose whether the Spin Wheel is active.");
     }
 
+    if (
+      !Number.isSafeInteger(body.daily_free_spins) ||
+      body.daily_free_spins < 1 ||
+      body.daily_free_spins > 2147483647
+    ) {
+      return jsonError(
+        "Daily free spins must be a whole number of at least 1."
+      );
+    }
+
+    if (
+      !Number.isSafeInteger(body.cooldown_days) ||
+      body.cooldown_days < 0 ||
+      body.cooldown_days > 2147483647
+    ) {
+      return jsonError(
+        "Win cooldown must be a whole number of 0 or more."
+      );
+    }
+
     const prizes = validatePrizes(body.prizes);
 
     if (!prizes) {
@@ -382,6 +403,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    // Keep the existing prize and activation RPC unchanged.
     const result = await supabaseRequest<{
       success: boolean;
       message: string;
@@ -397,9 +419,37 @@ export async function PATCH(request: NextRequest) {
     );
 
     if (!result?.success) {
-      throw new Error("Supabase did not confirm the settings save");
+      throw new Error("Supabase did not confirm the prize settings save");
     }
 
+    // Save the two settings that the original RPC does not accept.
+    const currentConfig = await getConfig();
+
+    if (!currentConfig) {
+      throw new Error("Spin Wheel configuration could not be found");
+    }
+
+    const updatedConfig = await supabaseRequest<SpinWheelConfig[]>(
+      "spin_wheel_config" +
+        `?id=eq.${encodeURIComponent(currentConfig.id)}` +
+        "&select=id,is_active,daily_free_spins,cooldown_days,better_luck_weight",
+      {
+        method: "PATCH",
+        headers: {
+          Prefer: "return=representation",
+        },
+        body: JSON.stringify({
+          daily_free_spins: body.daily_free_spins,
+          cooldown_days: body.cooldown_days,
+        }),
+      }
+    );
+
+    if (!updatedConfig || updatedConfig.length !== 1) {
+      throw new Error("Daily spins and cooldown settings were not confirmed");
+    }
+
+    // Read the saved values back from the database.
     const [config, savedPrizes] = await Promise.all([
       getConfig(),
       getPrizes(),
@@ -409,12 +459,26 @@ export async function PATCH(request: NextRequest) {
       throw new Error("Saved configuration could not be retrieved");
     }
 
-    return NextResponse.json({
-      success: true,
-      message: "Spin Wheel settings saved successfully.",
-      config,
-      prizes: savedPrizes,
-    });
+    if (
+      config.daily_free_spins !== body.daily_free_spins ||
+      config.cooldown_days !== body.cooldown_days
+    ) {
+      throw new Error("Saved Spin Wheel settings do not match the submitted values");
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: "Spin Wheel settings saved successfully.",
+        config,
+        prizes: savedPrizes,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
   } catch (error) {
     console.error("Spin Wheel owner PATCH error:", error);
 
