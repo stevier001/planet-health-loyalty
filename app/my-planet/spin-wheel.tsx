@@ -1,7 +1,13 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 type WheelSection = {
   id?: string;
@@ -56,15 +62,35 @@ const COLOURS = [
   "#C5E1A5",
 ];
 
-const SPIN_DURATION = 5200;
+const MIN_SPIN_DURATION = 4200;
+const MAX_SPIN_DURATION = 7000;
+const MIN_FLICK_DISTANCE = 12;
+
+type PointerGesture = {
+  id: number;
+  lastAngle: number;
+  lastTime: number;
+  velocity: number;
+  totalMovement: number;
+};
 
 export default function SpinWheel() {
   const [data, setData] = useState<WheelData | null>(null);
   const [loading, setLoading] = useState(true);
   const [spinning, setSpinning] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [rotation, setRotation] = useState(0);
   const [result, setResult] = useState<SpinResult | null>(null);
   const [error, setError] = useState("");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  const rotationRef = useRef(0);
+  const pointerRef = useRef<PointerGesture | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const tickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const soundEnabledRef = useRef(true);
+  const spinningRef = useRef(false);
 
   const loadWheel = useCallback(async () => {
     try {
@@ -99,9 +125,6 @@ export default function SpinWheel() {
     loadWheel();
   }, [loadWheel]);
 
-  // Use the actual prize sections supplied by the customer API.
-  // No artificial losing sections are added here.
-
   const sections = useMemo(() => {
     return (data?.sections || [])
       .filter(
@@ -123,8 +146,6 @@ export default function SpinWheel() {
       ),
     [sections]
   );
-
-  // Each prize's visual segment reflects its configured probability weight.
 
   const segments = useMemo(() => {
     let currentAngle = 0;
@@ -162,9 +183,222 @@ export default function SpinWheel() {
     return `conic-gradient(from 0deg, ${gradient.join(", ")})`;
   }, [segments]);
 
-  async function spin() {
+  // Keep the rotation ref synchronised with the displayed wheel.
+  const updateRotation = useCallback((value: number) => {
+    rotationRef.current = value;
+    setRotation(value);
+  }, []);
+
+  // Browser audio is started only after customer interaction.
+  const getAudioContext = useCallback(() => {
+    if (typeof window === "undefined") return null;
+
+    const AudioContextClass =
+      window.AudioContext ||
+      (
+        window as typeof window & {
+          webkitAudioContext?: typeof AudioContext;
+        }
+      ).webkitAudioContext;
+
+    if (!AudioContextClass) return null;
+
+    if (!audioContextRef.current) {
+      audioContextRef.current = new AudioContextClass();
+    }
+
+    if (audioContextRef.current.state === "suspended") {
+      void audioContextRef.current.resume();
+    }
+
+    return audioContextRef.current;
+  }, []);
+
+  const playTick = useCallback(() => {
+    if (!soundEnabledRef.current) return;
+
+    const context = getAudioContext();
+    if (!context) return;
+
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+
+    oscillator.type = "square";
+    oscillator.frequency.setValueAtTime(
+      950,
+      context.currentTime
+    );
+
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(
+      0.045,
+      context.currentTime + 0.003
+    );
+    gain.gain.exponentialRampToValueAtTime(
+      0.0001,
+      context.currentTime + 0.035
+    );
+
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.04);
+  }, [getAudioContext]);
+
+  const stopTicking = useCallback(() => {
+    if (tickTimerRef.current) {
+      clearTimeout(tickTimerRef.current);
+      tickTimerRef.current = null;
+    }
+  }, []);
+
+  const startTicking = useCallback(
+    (duration: number) => {
+      stopTicking();
+
+      const startedAt = Date.now();
+
+      const tick = () => {
+        if (!soundEnabledRef.current) return;
+
+        const elapsed = Date.now() - startedAt;
+        const progress = Math.min(elapsed / duration, 1);
+
+        if (progress >= 1) {
+          stopTicking();
+          return;
+        }
+
+        playTick();
+
+        // Ticks become progressively slower as the wheel slows.
+        const interval =
+          45 + Math.pow(progress, 2.2) * 330;
+
+        tickTimerRef.current = setTimeout(tick, interval);
+      };
+
+      tick();
+    },
+    [playTick, stopTicking]
+  );
+
+  const toggleSound = useCallback(() => {
+    const next = !soundEnabled;
+
+    setSoundEnabled(next);
+    soundEnabledRef.current = next;
+
+    if (!next) {
+      stopTicking();
+    } else {
+      getAudioContext();
+      playTick();
+    }
+  }, [soundEnabled, stopTicking, getAudioContext, playTick]);
+
+  function getPointerAngle(event: React.PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+
+    const centreX = rect.left + rect.width / 2;
+    const centreY = rect.top + rect.height / 2;
+
+    return (
+      Math.atan2(
+        event.clientY - centreY,
+        event.clientX - centreX
+      ) *
+      (180 / Math.PI)
+    );
+  }
+
+  function handlePointerDown(
+    event: React.PointerEvent<HTMLDivElement>
+  ) {
     if (
-      spinning ||
+      spinningRef.current ||
+      loading ||
+      !data?.customer.canSpin ||
+      !data.game.isActive
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    getAudioContext();
+
+    const angle = getPointerAngle(event);
+
+    pointerRef.current = {
+      id: event.pointerId,
+      lastAngle: angle,
+      lastTime: performance.now(),
+      velocity: 0,
+      totalMovement: 0,
+    };
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+
+    setDragging(true);
+    setResult(null);
+    setError("");
+  }
+
+  function handlePointerMove(
+    event: React.PointerEvent<HTMLDivElement>
+  ) {
+    const pointer = pointerRef.current;
+
+    if (!pointer || pointer.id !== event.pointerId) return;
+
+    event.preventDefault();
+
+    const angle = getPointerAngle(event);
+
+    let difference = angle - pointer.lastAngle;
+
+    if (difference > 180) difference -= 360;
+    if (difference < -180) difference += 360;
+
+    const now = performance.now();
+    const elapsed = Math.max(now - pointer.lastTime, 1);
+
+    pointer.velocity = difference / elapsed;
+    pointer.totalMovement += Math.abs(difference);
+    pointer.lastAngle = angle;
+    pointer.lastTime = now;
+
+    updateRotation(rotationRef.current + difference);
+  }
+
+  function handlePointerUp(
+    event: React.PointerEvent<HTMLDivElement>
+  ) {
+    const pointer = pointerRef.current;
+
+    if (!pointer || pointer.id !== event.pointerId) return;
+
+    pointerRef.current = null;
+    setDragging(false);
+
+    // A tap produces a gentle spin. A faster flick creates more momentum.
+    const flickSpeed = Math.min(
+      Math.abs(pointer.velocity),
+      1.5
+    );
+
+    const gestureStrength =
+      pointer.totalMovement < MIN_FLICK_DISTANCE
+        ? 0.35
+        : Math.max(0.35, flickSpeed);
+
+    void spin(gestureStrength);
+  }
+
+  async function spin(gestureStrength = 0.7) {
+    if (
+      spinningRef.current ||
       loading ||
       !data?.customer.canSpin ||
       !data.game.isActive ||
@@ -173,11 +407,13 @@ export default function SpinWheel() {
       return;
     }
 
+    spinningRef.current = true;
     setSpinning(true);
     setError("");
     setResult(null);
 
     try {
+      // The server decides the result before the animation begins.
       const response = await fetch("/api/spin-wheel", {
         method: "POST",
         credentials: "same-origin",
@@ -193,10 +429,9 @@ export default function SpinWheel() {
         throw new Error(json.error || "Unable to spin the wheel.");
       }
 
-      // Supabase decides the result. The wheel only visualises it.
-
       const winningSegment = segments.find(
-        (segment) => segment.sectionNumber === json.sectionNumber
+        (segment) =>
+          segment.sectionNumber === json.sectionNumber
       );
 
       if (!winningSegment) {
@@ -205,26 +440,59 @@ export default function SpinWheel() {
         );
       }
 
-      // Rotate the server-selected section beneath the top pointer.
-
+      // Aim the server-selected segment beneath the pointer.
       const targetAngle = 360 - winningSegment.midpoint;
-      const currentAngle = ((rotation % 360) + 360) % 360;
+
+      const currentAngle =
+        ((rotationRef.current % 360) + 360) % 360;
 
       const adjustment =
         ((targetAngle - currentAngle) % 360 + 360) % 360;
 
-      const nextRotation = rotation + 360 * 6 + adjustment;
+      const strength = Math.min(
+        Math.max(gestureStrength, 0.35),
+        1.5
+      );
 
-      setRotation(nextRotation);
+      const duration =
+        MAX_SPIN_DURATION -
+        (strength / 1.5) *
+          (MAX_SPIN_DURATION - MIN_SPIN_DURATION);
 
-      // Wait until the animation finishes before revealing the result.
+      const extraRotations =
+        5 + Math.round((strength / 1.5) * 4);
 
-      window.setTimeout(async () => {
+      const nextRotation =
+        rotationRef.current +
+        360 * extraRotations +
+        adjustment;
+
+      updateRotation(nextRotation);
+      startTicking(duration);
+
+      if (animationTimerRef.current) {
+        clearTimeout(animationTimerRef.current);
+      }
+
+      animationTimerRef.current = setTimeout(async () => {
+        stopTicking();
+
         setResult(json);
         setSpinning(false);
+        spinningRef.current = false;
+
+        animationTimerRef.current = null;
+
         await loadWheel();
-      }, SPIN_DURATION);
+      }, duration);
     } catch (err) {
+      stopTicking();
+
+      if (animationTimerRef.current) {
+        clearTimeout(animationTimerRef.current);
+        animationTimerRef.current = null;
+      }
+
       setError(
         err instanceof Error
           ? err.message
@@ -232,9 +500,26 @@ export default function SpinWheel() {
       );
 
       setSpinning(false);
+      spinningRef.current = false;
+
       await loadWheel();
     }
   }
+
+  useEffect(() => {
+    return () => {
+      stopTicking();
+
+      if (animationTimerRef.current) {
+        clearTimeout(animationTimerRef.current);
+      }
+
+      if (audioContextRef.current) {
+        void audioContextRef.current.close();
+        audioContextRef.current = null;
+      }
+    };
+  }, [stopTicking]);
 
   const eligibleDate = data?.customer.eligibleAgainAt
     ? new Date(data.customer.eligibleAgainAt).toLocaleDateString(
@@ -250,7 +535,9 @@ export default function SpinWheel() {
   if (loading) {
     return (
       <section style={styles.card}>
-        <p style={styles.muted}>Loading your Spin the Wheel game...</p>
+        <p style={styles.muted}>
+          Loading your Spin the Wheel game...
+        </p>
       </section>
     );
   }
@@ -273,11 +560,20 @@ export default function SpinWheel() {
 
   const resultIsPrize =
     result?.outcomeType === "prize" ||
-    (result?.outcomeType === undefined && result?.prizeAwarded === true);
+    (result?.outcomeType === undefined &&
+      result?.prizeAwarded === true);
 
   const resultIsNoWin =
     result?.outcomeType === "no_win" ||
-    (result?.outcomeType === undefined && result?.prizeAwarded === false);
+    (result?.outcomeType === undefined &&
+      result?.prizeAwarded === false);
+
+  const canInteract =
+    data.customer.canSpin &&
+    data.game.isActive &&
+    hasPrizes &&
+    !spinning &&
+    !loading;
 
   return (
     <section style={styles.card}>
@@ -286,7 +582,7 @@ export default function SpinWheel() {
           <p style={styles.eyebrow}>YOUR PLANET REWARDS</p>
           <h2 style={styles.heading}>Spin the Wheel.</h2>
           <p style={styles.muted}>
-            Give it a spin. You never know what might land!
+            Give it a flick. You never know what might land!
           </p>
         </div>
 
@@ -298,11 +594,13 @@ export default function SpinWheel() {
 
       {!data.game.isActive ? (
         <div style={styles.notice}>
-          The Spin the Wheel game isn't available just yet. Check back soon!
+          The Spin the Wheel game isn't available just yet.
+          Check back soon!
         </div>
       ) : !hasPrizes ? (
         <div style={styles.notice}>
-          The Spin the Wheel game is getting ready. Please check back soon!
+          The Spin the Wheel game is getting ready.
+          Please check back soon!
         </div>
       ) : (
         <>
@@ -310,13 +608,26 @@ export default function SpinWheel() {
             <div style={styles.pointer} />
 
             <div
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
               style={{
                 ...styles.wheel,
                 background: wheelBackground,
                 transform: `rotate(${rotation}deg)`,
-                transition: spinning
-                  ? `transform ${SPIN_DURATION / 1000}s cubic-bezier(0.12, 0.75, 0.12, 1)`
-                  : "none",
+                transition: dragging
+                  ? "none"
+                  : spinning
+                    ? `transform ${MAX_SPIN_DURATION}ms cubic-bezier(0.12, 0.75, 0.12, 1)`
+                    : "none",
+                cursor: canInteract
+                  ? dragging
+                    ? "grabbing"
+                    : "grab"
+                  : "default",
+                touchAction: "none",
+                userSelect: "none",
               }}
             >
               {segments.map((segment) => (
@@ -342,10 +653,31 @@ export default function SpinWheel() {
             </div>
           </div>
 
+          <div style={styles.interactionControls}>
+            <span style={styles.interactionHint}>
+              {spinning
+                ? "Good luck! Your wheel is spinning..."
+                : !data.customer.canSpin
+                  ? "You've used all your spins for today"
+                  : "👆 Touch the wheel and flick to spin"}
+            </span>
+
+            <button
+              type="button"
+              onClick={toggleSound}
+              style={styles.soundButton}
+              aria-label={
+                soundEnabled ? "Turn sound off" : "Turn sound on"
+              }
+            >
+              {soundEnabled ? "🔊 SOUND ON" : "🔇 SOUND OFF"}
+            </button>
+          </div>
+
           <div style={styles.spinInfo}>
             <strong>
-              {data.customer.spinsRemaining} of {data.game.dailyLimit} free
-              spins remaining today
+              {data.customer.spinsRemaining} of{" "}
+              {data.game.dailyLimit} free spins remaining today
             </strong>
             <span>
               Your spins reset every day at midnight UK time.
@@ -354,9 +686,9 @@ export default function SpinWheel() {
 
           {!data.customer.canWin && eligibleDate && (
             <div style={styles.notice}>
-              You've already won a prize recently. You can still spin, but
-              you won't be eligible to win another prize until{" "}
-              <strong>{eligibleDate}</strong>.
+              You've already won a prize recently. You can still
+              spin, but you won't be eligible to win another prize
+              until <strong>{eligibleDate}</strong>.
             </div>
           )}
 
@@ -388,37 +720,14 @@ export default function SpinWheel() {
 
               {resultIsNoWin && (
                 <p>
-                  There's always another chance. Keep enjoying your free spins!
+                  There's always another chance. Keep enjoying
+                  your free spins!
                 </p>
               )}
             </div>
           )}
 
           {error && <p style={styles.error}>{error}</p>}
-
-          <button
-            style={{
-              ...styles.button,
-              opacity:
-                spinning || !data.customer.canSpin ? 0.5 : 1,
-              cursor:
-                spinning || !data.customer.canSpin
-                  ? "not-allowed"
-                  : "pointer",
-            }}
-            onClick={spin}
-            disabled={
-              spinning ||
-              !data.customer.canSpin ||
-              !hasPrizes
-            }
-          >
-            {spinning
-              ? "Good luck..."
-              : data.customer.spinsRemaining > 0
-                ? "SPIN THE WHEEL"
-                : "NO SPINS LEFT TODAY"}
-          </button>
 
           <p style={styles.footerNote}>
             Three free spins every day. No rollover. Good luck!
@@ -504,6 +813,7 @@ const styles: Record<string, React.CSSProperties> = {
     borderLeft: "13px solid transparent",
     borderRight: "13px solid transparent",
     borderTop: "25px solid #111111",
+    pointerEvents: "none",
   },
   segmentLabel: {
     position: "absolute",
@@ -535,6 +845,32 @@ const styles: Record<string, React.CSSProperties> = {
     zIndex: 2,
     fontSize: "9px",
     letterSpacing: "1px",
+    pointerEvents: "none",
+  },
+  interactionControls: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "10px",
+    margin: "12px 0 18px",
+  },
+  interactionHint: {
+    fontSize: "13px",
+    fontWeight: 800,
+    color: "#111111",
+    textAlign: "center",
+  },
+  soundButton: {
+    border: "1px solid #E5E0DA",
+    background: "#F0EBE6",
+    color: "#333333",
+    borderRadius: "20px",
+    padding: "8px 14px",
+    fontSize: "10px",
+    fontWeight: 800,
+    letterSpacing: "0.8px",
+    cursor: "pointer",
   },
   spinInfo: {
     display: "flex",
