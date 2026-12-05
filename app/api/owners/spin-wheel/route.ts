@@ -35,6 +35,8 @@ type Attempt = {
   prize_name_snapshot: string | null;
   prize_value_snapshot: number;
   eligible_again_at: string | null;
+  customer_name?: string | null;
+  customer_email?: string | null;
 };
 
 type PrizeInput = {
@@ -46,6 +48,13 @@ type PrizeInput = {
   prize_stock: number | null;
   max_winners: number | null;
   prize_value: number;
+};
+
+type ShopifyCustomer = {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
 };
 
 function jsonError(message: string, status = 400) {
@@ -161,6 +170,156 @@ async function getPrizes(): Promise<Prize[]> {
       prize_stock: null,
       max_winners: null,
       prize_value: 0,
+    };
+  });
+}
+
+// Look up customer names and emails using Shopify Admin GraphQL.
+
+async function enrichAttemptsWithShopifyCustomers(
+  attempts: Attempt[]
+): Promise<Attempt[]> {
+  const shop = process.env.SHOPIFY_SHOP;
+  const accessToken = process.env.SHOPIFY_ADMIN_TOKEN;
+  const apiVersion =
+    process.env.SHOPIFY_API_VERSION || "2026-10";
+
+  if (!shop || !accessToken || attempts.length === 0) {
+    return attempts;
+  }
+
+  const shopDomain = shop
+    .replace(/^https?:\/\//, "")
+    .replace(/\/$/, "");
+
+  const customerIds = [
+    ...new Set(
+      attempts
+        .map((attempt) => {
+          const id = String(attempt.customer_id || "").trim();
+
+          if (!id) return null;
+
+          // Accept either a numeric Shopify ID or a Shopify GID.
+          const numericId = id.includes("/")
+            ? id.split("/").pop()
+            : id;
+
+          return numericId && /^\d+$/.test(numericId)
+            ? numericId
+            : null;
+        })
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
+
+  if (customerIds.length === 0) {
+    return attempts;
+  }
+
+  const customerMap = new Map<string, {
+    name: string | null;
+    email: string | null;
+  }>();
+
+  try {
+    const response = await fetch(
+      `https://${shopDomain}/admin/api/${apiVersion}/graphql.json`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Shopify-Access-Token": accessToken,
+        },
+        body: JSON.stringify({
+          query: `
+            query SpinWheelCustomers($ids: [ID!]!) {
+              nodes(ids: $ids) {
+                ... on Customer {
+                  id
+                  firstName
+                  lastName
+                  email
+                }
+              }
+            }
+          `,
+          variables: {
+            ids: customerIds.map(
+              (id) => `gid://shopify/Customer/${id}`
+            ),
+          },
+        }),
+        cache: "no-store",
+      }
+    );
+
+    if (!response.ok) {
+      const details = await response.text();
+      console.error(
+        "Spin Wheel Shopify customer lookup error:",
+        details
+      );
+      return attempts;
+    }
+
+    const result = await response.json();
+
+    if (result.errors?.length) {
+      console.error(
+        "Spin Wheel Shopify GraphQL errors:",
+        result.errors
+      );
+      return attempts;
+    }
+
+    const customers: ShopifyCustomer[] =
+      result.data?.nodes || [];
+
+    for (const customer of customers) {
+      if (!customer?.id) continue;
+
+      const numericId = customer.id.split("/").pop();
+
+      if (!numericId) continue;
+
+      const fullName = [
+        customer.firstName,
+        customer.lastName,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
+      customerMap.set(numericId, {
+        name: fullName || null,
+        email: customer.email || null,
+      });
+    }
+  } catch (error) {
+    console.error(
+      "Spin Wheel Shopify customer lookup failed:",
+      error
+    );
+
+    // Customer lookup must never prevent the dashboard loading.
+    return attempts;
+  }
+
+  return attempts.map((attempt) => {
+    const id = String(attempt.customer_id || "");
+    const numericId = id.includes("/")
+      ? id.split("/").pop()
+      : id;
+
+    const customer = numericId
+      ? customerMap.get(numericId)
+      : undefined;
+
+    return {
+      ...attempt,
+      customer_name: customer?.name || null,
+      customer_email: customer?.email || null,
     };
   });
 }
@@ -303,8 +462,8 @@ export async function GET(request: NextRequest) {
       prizes,
       totalAttempts,
       totalWinners,
-      recentAttempts,
-      recentWinners,
+      rawRecentAttempts,
+      rawRecentWinners,
     ] = await Promise.all([
       getPrizes(),
 
@@ -330,6 +489,12 @@ export async function GET(request: NextRequest) {
           "&outcome_type=eq.prize" +
           "&order=spun_at.desc&limit=100"
       ),
+    ]);
+
+    // Enrich both activity lists with Shopify customer details.
+    const [recentAttempts, recentWinners] = await Promise.all([
+      enrichAttemptsWithShopifyCustomers(rawRecentAttempts),
+      enrichAttemptsWithShopifyCustomers(rawRecentWinners),
     ]);
 
     return NextResponse.json(
