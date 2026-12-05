@@ -174,8 +174,26 @@ async function getPrizes(): Promise<Prize[]> {
   });
 }
 
-// Look up customer names and emails using Shopify Admin GraphQL.
+// Convert a Shopify customer ID into its numeric ID.
+function getNumericCustomerId(value: string): string | null {
+  const id = String(value || "").trim();
 
+  if (!id) {
+    return null;
+  }
+
+  const numericId = id.includes("/")
+    ? id.split("/").pop()
+    : id;
+
+  if (!numericId || !/^\d+$/.test(numericId)) {
+    return null;
+  }
+
+  return numericId;
+}
+
+// Look up customer names and email addresses using Shopify.
 async function enrichAttemptsWithShopifyCustomers(
   attempts: Attempt[]
 ): Promise<Attempt[]> {
@@ -192,37 +210,37 @@ async function enrichAttemptsWithShopifyCustomers(
     .replace(/^https?:\/\//, "")
     .replace(/\/$/, "");
 
-  const customerIds = Array.from(
-  new Set(
-    attempts
-      .map((attempt) => {
-        const id = String(attempt.customer_id || "").trim();
+  // Build a unique list of customer IDs without using
+  // spread syntax on a Set.
+  const customerIdSet = new Set<string>();
 
-        if (!id) return null;
+  for (const attempt of attempts) {
+    const numericId = getNumericCustomerId(
+      attempt.customer_id
+    );
 
-        const numericId = id.includes("/")
-          ? id.split("/").pop()
-          : id;
+    if (numericId) {
+      customerIdSet.add(numericId);
+    }
+  }
 
-        return numericId && /^\d+$/.test(numericId)
-          ? numericId
-          : null;
-      })
-      .filter((id): id is string => Boolean(id))
-  )
-);
-        .filter((id): id is string => Boolean(id))
-    ),
-  ];
+  const customerIds: string[] = [];
+
+  customerIdSet.forEach((id) => {
+    customerIds.push(id);
+  });
 
   if (customerIds.length === 0) {
     return attempts;
   }
 
-  const customerMap = new Map<string, {
-    name: string | null;
-    email: string | null;
-  }>();
+  const customerMap = new Map<
+    string,
+    {
+      name: string | null;
+      email: string | null;
+    }
+  >();
 
   try {
     const response = await fetch(
@@ -258,32 +276,39 @@ async function enrichAttemptsWithShopifyCustomers(
 
     if (!response.ok) {
       const details = await response.text();
+
       console.error(
         "Spin Wheel Shopify customer lookup error:",
         details
       );
+
       return attempts;
     }
 
     const result = await response.json();
 
-    if (result.errors?.length) {
+    if (result.errors && result.errors.length > 0) {
       console.error(
         "Spin Wheel Shopify GraphQL errors:",
         result.errors
       );
+
       return attempts;
     }
 
-    const customers: ShopifyCustomer[] =
+    const customers: (ShopifyCustomer | null)[] =
       result.data?.nodes || [];
 
     for (const customer of customers) {
-      if (!customer?.id) continue;
+      if (!customer || !customer.id) {
+        continue;
+      }
 
       const numericId = customer.id.split("/").pop();
 
-      if (!numericId) continue;
+      if (!numericId) {
+        continue;
+      }
 
       const fullName = [
         customer.firstName,
@@ -304,15 +329,13 @@ async function enrichAttemptsWithShopifyCustomers(
       error
     );
 
-    // Customer lookup must never prevent the dashboard loading.
     return attempts;
   }
 
   return attempts.map((attempt) => {
-    const id = String(attempt.customer_id || "");
-    const numericId = id.includes("/")
-      ? id.split("/").pop()
-      : id;
+    const numericId = getNumericCustomerId(
+      attempt.customer_id
+    );
 
     const customer = numericId
       ? customerMap.get(numericId)
@@ -493,7 +516,7 @@ export async function GET(request: NextRequest) {
       ),
     ]);
 
-    // Enrich both activity lists with Shopify customer details.
+    // Add Shopify customer details to both activity lists.
     const [recentAttempts, recentWinners] = await Promise.all([
       enrichAttemptsWithShopifyCustomers(rawRecentAttempts),
       enrichAttemptsWithShopifyCustomers(rawRecentWinners),
@@ -586,14 +609,18 @@ export async function PATCH(request: NextRequest) {
     );
 
     if (!result?.success) {
-      throw new Error("Supabase did not confirm the prize settings save");
+      throw new Error(
+        "Supabase did not confirm the prize settings save"
+      );
     }
 
     // Save the two settings that the original RPC does not accept.
     const currentConfig = await getConfig();
 
     if (!currentConfig) {
-      throw new Error("Spin Wheel configuration could not be found");
+      throw new Error(
+        "Spin Wheel configuration could not be found"
+      );
     }
 
     const updatedConfig = await supabaseRequest<SpinWheelConfig[]>(
@@ -613,7 +640,9 @@ export async function PATCH(request: NextRequest) {
     );
 
     if (!updatedConfig || updatedConfig.length !== 1) {
-      throw new Error("Daily spins and cooldown settings were not confirmed");
+      throw new Error(
+        "Daily spins and cooldown settings were not confirmed"
+      );
     }
 
     // Read the saved values back from the database.
@@ -623,14 +652,18 @@ export async function PATCH(request: NextRequest) {
     ]);
 
     if (!config) {
-      throw new Error("Saved configuration could not be retrieved");
+      throw new Error(
+        "Saved configuration could not be retrieved"
+      );
     }
 
     if (
       config.daily_free_spins !== body.daily_free_spins ||
       config.cooldown_days !== body.cooldown_days
     ) {
-      throw new Error("Saved Spin Wheel settings do not match the submitted values");
+      throw new Error(
+        "Saved Spin Wheel settings do not match the submitted values"
+      );
     }
 
     return NextResponse.json(
