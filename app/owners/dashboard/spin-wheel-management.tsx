@@ -25,6 +25,8 @@ type SpinConfig = {
 type SpinAttempt = {
   id: string;
   customer_id: string;
+  customer_name?: string | null;
+  customer_email?: string | null;
   spun_at: string;
   section_number: number;
   outcome_type: string;
@@ -35,6 +37,8 @@ type SpinAttempt = {
 type SpinWinner = {
   id: string;
   customer_id: string;
+  customer_name?: string | null;
+  customer_email?: string | null;
   spun_at?: string;
   won_at?: string;
   prize_name_snapshot?: string;
@@ -258,7 +262,7 @@ export default function SpinWheelManagement() {
           slot_number: prize.slot_number,
           prize_name: (prize.prize_name ?? "").trim(),
           prize_description:
-         (prize.prize_description ?? "").trim() || null,
+            (prize.prize_description ?? "").trim() || null,
           is_active: prize.is_active,
           probability_weight: prize.probability_weight,
           prize_stock: prize.prize_stock,
@@ -705,7 +709,7 @@ export default function SpinWheelManagement() {
                   <thead>
                     <tr>
                       <th style={styles.th}>PRIZE</th>
-                      <th style={styles.th}>CUSTOMER ID</th>
+                      <th style={styles.th}>CUSTOMER</th>
                       <th style={styles.th}>DATE WON</th>
                       <th style={styles.th}>ELIGIBLE AGAIN</th>
                     </tr>
@@ -721,7 +725,11 @@ export default function SpinWheelManagement() {
                         </td>
 
                         <td style={styles.td}>
-                          {winner.customer_id}
+                          <CustomerDetails
+                            name={winner.customer_name}
+                            email={winner.customer_email}
+                            customerId={winner.customer_id}
+                          />
                         </td>
 
                         <td style={styles.td}>
@@ -756,7 +764,7 @@ export default function SpinWheelManagement() {
                 <table style={styles.table}>
                   <thead>
                     <tr>
-                      <th style={styles.th}>CUSTOMER ID</th>
+                      <th style={styles.th}>CUSTOMER</th>
                       <th style={styles.th}>RESULT</th>
                       <th style={styles.th}>SECTION</th>
                       <th style={styles.th}>DATE</th>
@@ -767,7 +775,11 @@ export default function SpinWheelManagement() {
                     {recentAttempts.map((attempt) => (
                       <tr key={attempt.id}>
                         <td style={styles.td}>
-                          {attempt.customer_id}
+                          <CustomerDetails
+                            name={attempt.customer_name}
+                            email={attempt.customer_email}
+                            customerId={attempt.customer_id}
+                          />
                         </td>
 
                         <td style={styles.td}>
@@ -793,6 +805,42 @@ export default function SpinWheelManagement() {
         </>
       )}
     </section>
+  );
+}
+
+// CUSTOMER DISPLAY
+function CustomerDetails({
+  name,
+  email,
+  customerId,
+}: {
+  name?: string | null;
+  email?: string | null;
+  customerId: string;
+}) {
+  const displayName = name?.trim();
+  const displayEmail = email?.trim();
+
+  if (!displayName && !displayEmail) {
+    return (
+      <span style={styles.customerFallback}>
+        {customerId}
+      </span>
+    );
+  }
+
+  return (
+    <div style={styles.customerDetails}>
+      <strong style={styles.customerName}>
+        {displayName || displayEmail}
+      </strong>
+
+      {displayName && displayEmail && (
+        <span style={styles.customerEmail}>
+          {displayEmail}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -1135,5 +1183,27 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 12,
     fontSize: 11,
     borderBottom: "1px solid #eee",
+    verticalAlign: "middle",
+  },
+  customerDetails: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+    minWidth: 150,
+  },
+  customerName: {
+    color: "#111",
+    fontSize: 12,
+    fontWeight: 800,
+  },
+  customerEmail: {
+    color: "#777",
+    fontSize: 10,
+    overflowWrap: "anywhere",
+  },
+  customerFallback: {
+    color: "#777",
+    fontSize: 10,
+    fontFamily: "monospace",
   },
 };
