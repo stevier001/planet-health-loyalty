@@ -192,23 +192,25 @@ async function enrichAttemptsWithShopifyCustomers(
     .replace(/^https?:\/\//, "")
     .replace(/\/$/, "");
 
-  const customerIds = [
-    ...new Set(
-      attempts
-        .map((attempt) => {
-          const id = String(attempt.customer_id || "").trim();
+  const customerIds = Array.from(
+  new Set(
+    attempts
+      .map((attempt) => {
+        const id = String(attempt.customer_id || "").trim();
 
-          if (!id) return null;
+        if (!id) return null;
 
-          // Accept either a numeric Shopify ID or a Shopify GID.
-          const numericId = id.includes("/")
-            ? id.split("/").pop()
-            : id;
+        const numericId = id.includes("/")
+          ? id.split("/").pop()
+          : id;
 
-          return numericId && /^\d+$/.test(numericId)
-            ? numericId
-            : null;
-        })
+        return numericId && /^\d+$/.test(numericId)
+          ? numericId
+          : null;
+      })
+      .filter((id): id is string => Boolean(id))
+  )
+);
         .filter((id): id is string => Boolean(id))
     ),
   ];
