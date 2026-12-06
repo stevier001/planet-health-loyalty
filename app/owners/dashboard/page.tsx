@@ -9,6 +9,7 @@ import BirthdayManagement from "./birthday-management";
 import StaffManagement from "./staff-management";
 import WalletAnalytics from "./wallet-analytics";
 import StaffActivityHistory from "./staff-activity-history";
+import CustomerStampManagement from "./customer-stamp-management";
 
 type Customer = {
   id: string;
@@ -646,8 +647,14 @@ export default function OwnersDashboard() {
 
             {/* BIRTHDAY MANAGEMENT */}
             <BirthdayManagement
-              customers={loyaltyCustomers}
-              onUpdated={updateCustomerBirthday}
+            customers={loyaltyCustomers}
+            onUpdated={updateCustomerBirthday}
+            />
+
+            {/* CUSTOMER STAMP MANAGEMENT */}
+            <CustomerStampManagement
+            customers={loyaltyCustomers}
+            onUpdated={updateCustomerStamps}
             />
 
             {/* STAFF MANAGEMENT */}
