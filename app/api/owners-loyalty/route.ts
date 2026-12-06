@@ -196,7 +196,9 @@ export async function PATCH(request: NextRequest) {
       typeof rewardName !== "string" ||
       rewardName.length > 120
     ) {
-      return jsonError("Reward name must be 120 characters or fewer");
+      return jsonError(
+        "Reward name must be 120 characters or fewer"
+      );
     }
 
     if (
@@ -344,8 +346,11 @@ export async function POST(request: NextRequest) {
     }
 
     const rawStamps = customer.metafield?.value;
+
     const currentStamps =
-      rawStamps === null || rawStamps === undefined || rawStamps === ""
+      rawStamps === null ||
+      rawStamps === undefined ||
+      rawStamps === ""
         ? 0
         : Number(rawStamps);
 
@@ -354,7 +359,9 @@ export async function POST(request: NextRequest) {
       currentStamps < 0 ||
       currentStamps > MAX_STAMPS
     ) {
-      throw new Error("Customer has an invalid stamp balance");
+      throw new Error(
+        "Customer has an invalid stamp balance"
+      );
     }
 
     // 2. Calculate the new balance.
@@ -376,7 +383,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (newStamps === currentStamps) {
-      return jsonError("No stamp adjustment is required.");
+      return jsonError(
+        "No stamp adjustment is required."
+      );
     }
 
     // 3. Save the new balance to Shopify.
@@ -409,13 +418,18 @@ export async function POST(request: NextRequest) {
 
     const saveResult = saveData?.metafieldsSet;
 
-    if (saveResult?.userErrors?.length) {
+    if (
+      !saveResult ||
+      saveResult.userErrors?.length
+    ) {
       console.error(
         "Shopify stamp update errors:",
-        saveResult.userErrors
+        saveResult?.userErrors
       );
 
-      throw new Error("Unable to save customer stamps");
+      throw new Error(
+        "Unable to save customer stamps"
+      );
     }
 
     // 4. Record the adjustment in Supabase.
@@ -458,7 +472,6 @@ export async function POST(request: NextRequest) {
         event_type: "reward_unlocked",
         metadata: {
           ...metadata,
-          source_event: eventType,
         },
       });
     }
@@ -504,7 +517,8 @@ export async function POST(request: NextRequest) {
       reward: newStamps >= MAX_STAMPS,
       auditLogged,
       message:
-        newStamps === MAX_STAMPS && adjustment === "add"
+        newStamps === MAX_STAMPS &&
+        adjustment === "add"
           ? "Stamps updated. Reward unlocked!"
           : "Customer stamps updated successfully.",
     });
@@ -514,7 +528,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        message: "Unable to update customer stamps. Please try again.",
+        message:
+          "Unable to update customer stamps. Please try again.",
       },
       { status: 500 }
     );
