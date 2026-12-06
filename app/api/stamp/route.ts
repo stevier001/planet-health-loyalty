@@ -266,18 +266,10 @@ export async function POST(request: NextRequest) {
       Number(customerData.data.customer.metafield?.value || 0) || 0
     );
 
-    if (currentStamps >= 6) {
-      return NextResponse.json({
-        success: false,
-        message: "This customer has already reached 6 stamps.",
-        stamps: 6,
-        reward: true,
-      });
-    }
-
+    // 6. Add one stamp. There is no longer a six-stamp ceiling.
     const newStamps = currentStamps + 1;
 
-    // 6. Save the new stamp to Shopify.
+    // 7. Save the new stamp to Shopify.
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -320,15 +312,17 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to save customer stamp");
     }
 
-    // 7. Record the successful stamp and any reward unlock.
-    // Audit logging is best-effort here: Shopify has already saved
-    // the stamp, so an audit failure must not invite a duplicate stamp.
+    // 8. Record the successful stamp and any newly unlocked reward.
     const events = ["stamp_awarded"];
 
-    if (newStamps === 6) {
+    const previousRewardThreshold = Math.floor(currentStamps / 6);
+    const newRewardThreshold = Math.floor(newStamps / 6);
+
+    if (newRewardThreshold > previousRewardThreshold) {
       events.push("reward_unlocked");
     }
 
+    // Audit logging is best-effort: Shopify has already saved the stamp.
     const auditLogged = await recordActivity(
       customerId,
       newStamps,
@@ -337,15 +331,16 @@ export async function POST(request: NextRequest) {
       staffLocation
     );
 
+    const rewardUnlocked = events.includes("reward_unlocked");
+
     return NextResponse.json({
       success: true,
       stamps: newStamps,
       reward: newStamps >= 6,
       auditLogged,
-      message:
-        newStamps >= 6
-          ? "Reward unlocked!"
-          : "Stamp successfully added.",
+      message: rewardUnlocked
+        ? "Reward unlocked!"
+        : "Stamp successfully added.",
     });
   } catch (error) {
     console.error("Stamp API error:", error);
