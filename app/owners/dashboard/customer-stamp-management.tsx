@@ -59,22 +59,28 @@ export default function CustomerStampManagement({
     stampAmount >= 1 &&
     stampAmount <= 6;
 
-  const resultingBalance = selectedCustomer && validAmount
-    ? adjustment === "add"
-      ? selectedCustomer.stamps + stampAmount
-      : selectedCustomer.stamps - stampAmount
-    : null;
+  const resultingBalance =
+    selectedCustomer && validAmount
+      ? adjustment === "add"
+        ? selectedCustomer.stamps + stampAmount
+        : selectedCustomer.stamps - stampAmount
+      : null;
 
   const balanceIsValid =
     resultingBalance !== null &&
     resultingBalance >= 0 &&
     resultingBalance <= 6;
 
+  function clearFeedback() {
+    setMessage("");
+    setError("");
+  }
+
   function selectCustomer(customer: Customer) {
     setSelectedCustomerId(customer.id);
     setSearch(customer.name);
-    setMessage("");
-    setError("");
+    clearFeedback();
+    setAdjustment("add");
     setAmount("1");
     setReason("");
   }
@@ -82,8 +88,8 @@ export default function CustomerStampManagement({
   function clearSelection() {
     setSelectedCustomerId("");
     setSearch("");
-    setMessage("");
-    setError("");
+    clearFeedback();
+    setAdjustment("add");
     setAmount("1");
     setReason("");
   }
@@ -112,14 +118,17 @@ export default function CustomerStampManagement({
       adjustment === "add" ? "ADD" : "DEDUCT";
 
     const confirmed = window.confirm(
-      `${actionLabel} ${stampAmount} stamp${stampAmount === 1 ? "" : "s"} ${adjustment === "add" ? "to" : "from"} ${selectedCustomer.name}?\n\nCurrent balance: ${selectedCustomer.stamps} / 6\nNew balance: ${resultingBalance} / 6`
+      `${actionLabel} ${stampAmount} stamp${stampAmount === 1 ? "" : "s"} ${
+        adjustment === "add" ? "to" : "from"
+      } ${selectedCustomer.name}?\n\nCurrent balance: ${
+        selectedCustomer.stamps
+      } / 6\nNew balance: ${resultingBalance} / 6`
     );
 
     if (!confirmed) return;
 
     setLoading(true);
-    setError("");
-    setMessage("");
+    clearFeedback();
 
     try {
       const response = await fetch("/api/owners-loyalty", {
@@ -144,14 +153,25 @@ export default function CustomerStampManagement({
         );
       }
 
-      onUpdated(selectedCustomer.id, Number(result.stamps));
+      const newBalance = Number(result.stamps);
+
+      if (
+        !Number.isInteger(newBalance) ||
+        newBalance < 0 ||
+        newBalance > 6
+      ) {
+        throw new Error(
+          "The server returned an invalid stamp balance."
+        );
+      }
+
+      onUpdated(selectedCustomer.id, newBalance);
 
       setMessage(
-        result.message ||
-          "Customer stamps updated successfully."
+        result.message || "Customer stamps updated successfully."
       );
 
-      setAmount("1");
+      setError("");
       setReason("");
     } catch (err) {
       setError(
@@ -189,7 +209,10 @@ export default function CustomerStampManagement({
       </div>
 
       <div style={styles.panel}>
-        <label style={styles.label} htmlFor="stamp-customer-search">
+        <label
+          style={styles.label}
+          htmlFor="stamp-customer-search"
+        >
           FIND CUSTOMER
         </label>
 
@@ -200,8 +223,7 @@ export default function CustomerStampManagement({
           onChange={(event) => {
             setSearch(event.target.value);
             setSelectedCustomerId("");
-            setMessage("");
-            setError("");
+            clearFeedback();
           }}
           placeholder="Search by customer name or email..."
           autoComplete="off"
@@ -313,8 +335,7 @@ export default function CustomerStampManagement({
                 type="button"
                 onClick={() => {
                   setAdjustment("add");
-                  setMessage("");
-                  setError("");
+                  clearFeedback();
                 }}
                 style={{
                   ...styles.adjustmentButton,
@@ -330,8 +351,7 @@ export default function CustomerStampManagement({
                 type="button"
                 onClick={() => {
                   setAdjustment("deduct");
-                  setMessage("");
-                  setError("");
+                  clearFeedback();
                 }}
                 style={{
                   ...styles.adjustmentButton,
@@ -346,7 +366,10 @@ export default function CustomerStampManagement({
 
             <div style={styles.formGrid}>
               <div>
-                <label style={styles.label} htmlFor="stamp-adjustment-amount">
+                <label
+                  style={styles.label}
+                  htmlFor="stamp-adjustment-amount"
+                >
                   NUMBER OF STAMPS
                 </label>
 
@@ -355,8 +378,7 @@ export default function CustomerStampManagement({
                   value={amount}
                   onChange={(event) => {
                     setAmount(event.target.value);
-                    setMessage("");
-                    setError("");
+                    clearFeedback();
                   }}
                   style={styles.select}
                 >
@@ -369,7 +391,10 @@ export default function CustomerStampManagement({
               </div>
 
               <div>
-                <label style={styles.label} htmlFor="stamp-adjustment-reason">
+                <label
+                  style={styles.label}
+                  htmlFor="stamp-adjustment-reason"
+                >
                   REASON (OPTIONAL)
                 </label>
 
@@ -378,10 +403,9 @@ export default function CustomerStampManagement({
                   type="text"
                   value={reason}
                   onChange={(event) => {
-  setReason(event.target.value);
-  setMessage("");
-  setError("");
-}}
+                    setReason(event.target.value);
+                    clearFeedback();
+                  }}
                   maxLength={500}
                   placeholder="e.g. Customer service adjustment"
                   style={styles.reasonInput}
@@ -390,28 +414,30 @@ export default function CustomerStampManagement({
             </div>
 
             {!message && validAmount && (
-  <>
-    <div style={styles.preview}>
-      <span>NEW BALANCE</span>
+              <>
+                <div style={styles.preview}>
+                  <span>NEW BALANCE</span>
 
-      <strong
-        style={{
-          color: balanceIsValid ? "#45e017" : "#c62828",
-        }}
-      >
-        {resultingBalance} / 6
-      </strong>
-    </div>
+                  <strong
+                    style={{
+                      color: balanceIsValid
+                        ? "#45e017"
+                        : "#c62828",
+                    }}
+                  >
+                    {resultingBalance} / 6
+                  </strong>
+                </div>
 
-    {!balanceIsValid && (
-      <p style={styles.validation}>
-        {adjustment === "add"
-          ? "This would exceed the six-stamp limit."
-          : "This would take the customer below zero stamps."}
-      </p>
-    )}
-  </>
-)}
+                {!balanceIsValid && (
+                  <p style={styles.validation}>
+                    {adjustment === "add"
+                      ? "This would exceed the six-stamp limit."
+                      : "This would take the customer below zero stamps."}
+                  </p>
+                )}
+              </>
+            )}
 
             {error && (
               <div style={styles.error}>
@@ -420,13 +446,14 @@ export default function CustomerStampManagement({
             )}
 
             {message && (
-  <div style={styles.success}>
-    {message}
-    <div style={styles.auditNote}>
-      New balance: {selectedCustomer.stamps} / 6
-    </div>
-  </div>
-)}
+              <div style={styles.success}>
+                {message}
+
+                <div style={styles.auditNote}>
+                  New balance: {selectedCustomer.stamps} / 6
+                </div>
+              </div>
+            )}
 
             <button
               type="button"
@@ -714,25 +741,25 @@ const styles: Record<string, CSSProperties> = {
   },
   formGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+    gridTemplateColumns:
+      "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
     gap: "15px",
   },
   select: {
-  width: "100%",
-  boxSizing: "border-box",
-  padding: "13px 42px 13px 13px",
-  backgroundColor: "#fff",
-  backgroundImage:
-    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
-  backgroundRepeat: "no-repeat",
-  backgroundPosition: "right 14px center",
-  backgroundSize: "14px",
-  appearance: "none",
-  border: "1px solid #ccc",
-  borderRadius: "6px",
-  fontSize: "13px",
-  cursor: "pointer",
-},
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "13px 42px 13px 13px",
+    backgroundColor: "#fff",
+    backgroundImage:
+      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "right 14px center",
+    backgroundSize: "14px",
+    appearance: "none",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    fontSize: "13px",
+    cursor: "pointer",
   },
   reasonInput: {
     width: "100%",
