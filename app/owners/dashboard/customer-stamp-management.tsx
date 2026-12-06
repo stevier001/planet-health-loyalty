@@ -377,7 +377,11 @@ export default function CustomerStampManagement({
                   id="stamp-adjustment-reason"
                   type="text"
                   value={reason}
-                  onChange={(event) => setReason(event.target.value)}
+                  onChange={(event) => {
+  setReason(event.target.value);
+  setMessage("");
+  setError("");
+}}
                   maxLength={500}
                   placeholder="e.g. Customer service adjustment"
                   style={styles.reasonInput}
