@@ -234,7 +234,7 @@ export default function CustomerStampManagement({
                 setError("");
               }}
               maxLength={500}
-              placeholder="e.g. Christmas bonus"
+              placeholder="e.g. Cheeky bonus"
               style={styles.input}
             />
 
