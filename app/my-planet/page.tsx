@@ -209,10 +209,10 @@ export default function MyPlanetPage() {
           <div>
             <p style={styles.eyebrow}>YOUR LOYALTY CARD</p>
             <h2>
-  Little rewards.
-  <br />
-  Big love.
-</h2>
+              Little rewards.
+              <br />
+              Big love.
+            </h2>
           </div>
 
           <span style={styles.stampCount}>
@@ -284,12 +284,28 @@ export default function MyPlanetPage() {
         ) : (
           <div style={styles.rewardList}>
             {activeRewards.map((reward) => {
-              const unlocked =
-                stamps >= reward.stampNumber;
+              // Each configured reward is earned after another
+              // complete six-stamp cycle.
+              const rewardThreshold = reward.stampNumber * target;
+
+              const previousThreshold =
+                (reward.stampNumber - 1) * target;
+
+              const unlocked = stamps >= rewardThreshold;
+
+              const stampsForThisReward = Math.max(
+                0,
+                stamps - previousThreshold
+              );
 
               const progress = Math.min(
                 100,
-                (stamps / reward.stampNumber) * 100
+                (stampsForThisReward / target) * 100
+              );
+
+              const stampsNeeded = Math.max(
+                0,
+                rewardThreshold - stamps
               );
 
               return (
@@ -336,10 +352,8 @@ export default function MyPlanetPage() {
                   <p style={styles.rewardProgressText}>
                     {unlocked
                       ? "You've reached this reward. Enjoy!"
-                      : `${reward.stampNumber - stamps} more ${
-                          reward.stampNumber - stamps === 1
-                            ? "stamp"
-                            : "stamps"
+                      : `${stampsNeeded} more ${
+                          stampsNeeded === 1 ? "stamp" : "stamps"
                         } to unlock`}
                   </p>
                 </div>
