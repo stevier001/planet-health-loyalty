@@ -279,7 +279,7 @@ export default function LoyaltyRewardsManagement({
           <div style={styles.eyebrow}>CUSTOMER LOYALTY CONTROL</div>
           <h2 style={styles.heading}>LOYALTY & REWARDS.</h2>
           <p style={styles.description}>
-            Control the six rewards and manage customer stamp balances.
+            Control rewards and manage customer stamp balances.
           </p>
         </div>
 
