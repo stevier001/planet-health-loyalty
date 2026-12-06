@@ -417,7 +417,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const uniqueIds = [...new Set(customerIds)];
+      const uniqueIds = Array.from(new Set(customerIds));
 
       if (uniqueIds.length !== customerIds.length) {
         return jsonError("Duplicate customers were included.");
