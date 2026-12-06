@@ -188,7 +188,7 @@ export async function GET(request: NextRequest) {
 
     const stamps =
       Number.isFinite(parsedStamps)
-        ? Math.min(6, Math.max(0, Math.floor(parsedStamps)))
+        ? Math.min(0, Math.max(0, Math.floor(parsedStamps)))
         : 0;
 
     // 3. Retrieve the six rewards configured by the owner.
