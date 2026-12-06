@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyStaffSession } from "../../../lib/staff-auth";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 async function recordRedemption(
   customerId: string,
@@ -55,6 +56,8 @@ async function recordRedemption(
 
 export async function POST(request: NextRequest) {
   try {
+    // 1. Verify staff authentication.
+
     if (!verifyStaffSession(request)) {
       return NextResponse.json(
         { success: false, message: "Staff access required" },
@@ -75,6 +78,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 2. Check Shopify configuration.
+
     const shop = process.env.SHOPIFY_SHOP;
     const clientId = process.env.SHOPIFY_API_KEY;
     const clientSecret = process.env.SHOPIFY_API_SECRET;
@@ -82,6 +87,8 @@ export async function POST(request: NextRequest) {
     if (!shop || !clientId || !clientSecret) {
       throw new Error("Shopify settings are missing");
     }
+
+    // 3. Authenticate with Shopify.
 
     const tokenResponse = await fetch(
       `https://${shop}/admin/oauth/access_token`,
@@ -111,7 +118,8 @@ export async function POST(request: NextRequest) {
       "X-Shopify-Access-Token": tokenData.access_token,
     };
 
-    // 1. Retrieve the customer's current stamp balance.
+    // 4. Retrieve the customer's current stamp balance.
+
     const customerResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -141,14 +149,22 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to retrieve customer");
     }
 
-    const stampsBefore = Math.max(
-      0,
-      Number(
-        customerData.data.customer.metafield?.value || 0
-      ) || 0
-    );
+    const rawStamps =
+      customerData.data.customer.metafield?.value ?? "0";
 
-    // 2. A reward requires at least six stamps.
+    const parsedStamps = Number(rawStamps);
+
+    if (
+      !Number.isSafeInteger(parsedStamps) ||
+      parsedStamps < 0
+    ) {
+      throw new Error("Customer stamp balance is invalid");
+    }
+
+    const stampsBefore = parsedStamps;
+
+    // 5. A reward requires at least six stamps.
+
     if (stampsBefore < 6) {
       return NextResponse.json(
         {
@@ -160,10 +176,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Deduct six stamps instead of resetting the balance.
+    // 6. Deduct six stamps and preserve the remainder.
+
     const stampsAfter = stampsBefore - 6;
 
-    // 4. Save the remaining balance to Shopify.
+    // 7. Save the remaining balance to Shopify.
+
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -205,15 +223,24 @@ export async function POST(request: NextRequest) {
       saveData.errors ||
       saveData.data?.metafieldsSet?.userErrors?.length
     ) {
+      console.error(
+        "Shopify stamp update failed:",
+        saveData.errors ||
+          saveData.data?.metafieldsSet?.userErrors
+      );
+
       throw new Error("Unable to update customer stamps");
     }
 
-    // 5. Record the redemption and actual remaining balance.
+    // 8. Record the redemption and remaining balance.
+
     await recordRedemption(
       customerId,
       stampsBefore,
       stampsAfter
     );
+
+    // 9. Return the updated balance.
 
     return NextResponse.json({
       success: true,
@@ -224,6 +251,7 @@ export async function POST(request: NextRequest) {
           ? "Reward redeemed successfully. Another reward is available!"
           : "Reward redeemed successfully. Remaining stamps preserved.",
     });
+
   } catch (error) {
     console.error("Redemption API error:", error);
 
