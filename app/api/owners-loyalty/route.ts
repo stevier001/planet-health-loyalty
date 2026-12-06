@@ -318,11 +318,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!reason || reason.length > 500) {
-      return jsonError(
-        "Please provide a reason of up to 500 characters"
-      );
-    }
+    if (reason.length > 500) {
+  return jsonError(
+    "Reason must be 500 characters or fewer"
+  );
+}
 
     // 1. Retrieve the current Shopify stamp balance.
     const customerData = await shopifyGraphQL(
@@ -439,18 +439,6 @@ export async function POST(request: NextRequest) {
       adjustment === "add"
         ? "stamp_added_by_owner"
         : "stamp_deducted_by_owner";
-
-    const metadata = {
-      source: "owners_dashboard",
-      actor_type: "owner",
-      actor_id: "owners_dashboard",
-      adjustment,
-      amount,
-      previous_stamps: currentStamps,
-      new_stamps: newStamps,
-      reason,
-      adjusted_at: new Date().toISOString(),
-    };
 
     const activityRows = [
       {
