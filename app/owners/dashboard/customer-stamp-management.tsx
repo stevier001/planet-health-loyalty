@@ -265,7 +265,7 @@ export default function CustomerStampManagement({
         </div>
 
         <div style={styles.info}>
-          <strong>No six-stamp ceiling.</strong>
+          <strong>No six-stamp ceiling.</strong>{" "}
           Bonus stamps are added to existing balances. For example,
           a customer with 6 stamps who receives 2 bonus stamps
           will have 8 stamps.
