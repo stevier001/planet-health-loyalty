@@ -1,5 +1,7 @@
+
 "use client";
 import SpinWheelManagement from "./spin-wheel-management";
+import LoyaltyRewardsManagement from "./loyalty-rewards-management";
 import ReflexTapManagement from "./reflex-tap-management";
 import { useEffect, useRef, useState } from "react";
 import BirthdayInsights from "./birthday-insights";
@@ -193,6 +195,21 @@ export default function OwnersDashboard() {
       customers: current.customers.map((customer) =>
         customer.id === customerId
           ? { ...customer, dateOfBirth }
+          : customer
+      ),
+    }));
+  }
+
+  // Update the customer stamp balance immediately after an owner adjustment.
+  function updateCustomerStamps(
+    customerId: string,
+    stamps: number
+  ) {
+    setData((current) => ({
+      ...current,
+      customers: current.customers.map((customer) =>
+        customer.id === customerId
+          ? { ...customer, stamps }
           : customer
       ),
     }));
@@ -636,6 +653,12 @@ export default function OwnersDashboard() {
             {/* STAFF MANAGEMENT */}
             <StaffManagement />
 
+            {/* LOYALTY & REWARDS MANAGEMENT */}
+            <LoyaltyRewardsManagement
+              customers={loyaltyCustomers}
+              onStampsUpdated={updateCustomerStamps}
+            />
+
             {/* REFLEX TAP CHALLENGE */}
             <ReflexTapManagement />
 
@@ -900,18 +923,14 @@ function ActivityChart({
                   y={value > 0 ? y : top + plotHeight - 2}
                   width={barWidth}
                   height={value > 0 ? barHeight : 2}
-                  rx="3"
+                  rx="2"
                   fill="#B4FF00"
-                >
-                  <title>
-                    {item.label}: {value}
-                  </title>
-                </rect>
+                />
 
                 {showLabel && (
                   <text
-                    x={left + index * slotWidth + slotWidth / 2}
-                    y={chartHeight - 13}
+                    x={x + barWidth / 2}
+                    y={chartHeight - 12}
                     fontSize="10"
                     textAnchor="middle"
                     fill="#777"
@@ -925,9 +944,9 @@ function ActivityChart({
         </svg>
       </div>
 
-      {values.every((value) => value === 0) && (
+      {data.length === 0 && (
         <p style={styles.chartEmpty}>
-          No recorded activity in this period yet.
+          No data available for this period.
         </p>
       )}
     </div>
@@ -937,169 +956,181 @@ function ActivityChart({
 const styles: Record<string, React.CSSProperties> = {
   page: {
     minHeight: "100vh",
-    background: "#eeeae6",
+    background: "#f4f4f1",
     color: "#111",
-    padding: "35px 20px",
-    fontFamily: "Arial, sans-serif",
+    padding: "30px 18px 60px",
+    fontFamily: "Arial, Helvetica, sans-serif",
   },
   container: {
-    maxWidth: "1100px",
+    maxWidth: "1200px",
     margin: "0 auto",
   },
   header: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: "15px",
     paddingBottom: "25px",
     borderBottom: "2px solid #111",
   },
   logo: {
-    fontSize: "23px",
+    fontSize: "19px",
     fontWeight: 950,
-    letterSpacing: "-1px",
+    letterSpacing: "-0.5px",
   },
   subtitle: {
-    fontSize: "10px",
+    fontSize: "9px",
+    fontWeight: 900,
     letterSpacing: "2px",
-    marginTop: "6px",
-    fontWeight: 800,
+    marginTop: "5px",
+    color: "#555",
   },
   logout: {
     background: "#111",
     color: "#B4FF00",
-    border: "2px solid #111",
-    borderRadius: "7px",
+    border: 0,
+    borderRadius: "6px",
     padding: "12px 18px",
-    fontWeight: 900,
+    fontSize: "10px",
+    fontWeight: 950,
+    letterSpacing: "1px",
     cursor: "pointer",
   },
   intro: {
-    padding: "55px 0 35px",
+    padding: "45px 0 35px",
   },
   eyebrow: {
-    color: "#398900",
-    fontWeight: 900,
-    fontSize: "12px",
-    letterSpacing: "3px",
+    fontSize: "10px",
+    fontWeight: 950,
+    letterSpacing: "2px",
+    margin: "0 0 12px",
   },
   heading: {
-    fontSize: "clamp(38px, 7vw, 70px)",
-    lineHeight: 0.98,
-    letterSpacing: "-3px",
-    margin: "15px 0",
+    fontSize: "clamp(38px, 7vw, 75px)",
+    lineHeight: 0.95,
+    letterSpacing: "-4px",
     fontWeight: 950,
+    margin: 0,
   },
   description: {
-    color: "#555",
-    fontSize: "15px",
+    color: "#666",
+    fontSize: "14px",
+    lineHeight: 1.6,
+    marginTop: "18px",
   },
   stats: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-    gap: "14px",
+    gridTemplateColumns: "repeat(auto-fit, minmax(155px, 1fr))",
+    gap: "12px",
     marginBottom: "45px",
   },
   statCard: {
     background: "#111",
     color: "#fff",
-    borderRadius: "12px",
-    padding: "25px 20px",
-    borderBottom: "5px solid #B4FF00",
+    padding: "20px",
+    borderRadius: "9px",
+    minHeight: "100px",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
   },
   statLabel: {
-    fontSize: "11px",
-    color: "#B4FF00",
+    fontSize: "9px",
+    color: "#aaa",
     fontWeight: 900,
     letterSpacing: "1px",
   },
   statValue: {
-    fontSize: "38px",
+    fontSize: "30px",
+    color: "#B4FF00",
     fontWeight: 950,
     marginTop: "15px",
   },
   reportingSection: {
     background: "#fff",
     border: "2px solid #111",
-    borderRadius: "14px",
-    padding: "25px",
-    marginBottom: "45px",
+    borderRadius: "12px",
+    padding: "24px",
+    marginBottom: "40px",
   },
   reportingHeader: {
-    marginBottom: "25px",
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: "15px",
+    marginBottom: "20px",
   },
   reportingEyebrow: {
-    color: "#398900",
-    fontSize: "11px",
+    color: "#666",
+    fontSize: "9px",
     fontWeight: 950,
     letterSpacing: "2px",
-    margin: "0 0 10px",
+    margin: "0 0 8px",
   },
   reportingTitle: {
-    fontSize: "clamp(24px, 4vw, 34px)",
+    fontSize: "clamp(22px, 4vw, 32px)",
     fontWeight: 950,
     letterSpacing: "-1px",
-    margin: "0 0 10px",
+    margin: 0,
   },
   reportingDescription: {
-    fontSize: "13px",
-    color: "#666",
-    lineHeight: 1.6,
-    margin: 0,
+    color: "#777",
+    fontSize: "12px",
+    margin: "8px 0 0",
+    lineHeight: 1.5,
   },
   periodSelector: {
     display: "flex",
-    gap: "8px",
+    gap: "7px",
     flexWrap: "wrap",
-    marginBottom: "12px",
+    marginTop: "20px",
   },
   periodButton: {
-    flex: "1 1 100px",
-    padding: "13px 16px",
-    border: "2px solid #111",
-    borderRadius: "7px",
+    border: "1px solid #111",
     background: "#fff",
     color: "#111",
-    fontSize: "11px",
+    borderRadius: "6px",
+    padding: "10px 17px",
+    fontSize: "10px",
     fontWeight: 950,
-    letterSpacing: "1px",
     cursor: "pointer",
   },
   periodButtonActive: {
-    background: "#B4FF00",
+    background: "#111",
+    color: "#B4FF00",
   },
   periodDescription: {
-    fontSize: "12px",
     color: "#777",
-    margin: "12px 0 20px",
+    fontSize: "11px",
+    margin: "13px 0 18px",
   },
   engagementStats: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
     gap: "10px",
-    marginBottom: "28px",
+    marginBottom: "20px",
   },
   engagementCard: {
-    background: "#111",
-    color: "#fff",
-    borderRadius: "9px",
-    padding: "18px",
-    minWidth: 0,
+    background: "#f4f4f1",
+    border: "1px solid #ddd",
+    borderRadius: "8px",
+    padding: "15px",
   },
   engagementLabel: {
-    color: "#B4FF00",
-    fontSize: "10px",
+    fontSize: "9px",
+    color: "#666",
     fontWeight: 950,
     letterSpacing: "1px",
   },
   engagementValue: {
-    fontSize: "32px",
+    fontSize: "25px",
     fontWeight: 950,
-    margin: "12px 0 7px",
+    margin: "10px 0 5px",
   },
   engagementDescription: {
-    fontSize: "11px",
-    color: "#ccc",
-    lineHeight: 1.5,
+    fontSize: "10px",
+    color: "#888",
+    lineHeight: 1.4,
   },
   charts: {
     display: "grid",
