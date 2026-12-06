@@ -19,6 +19,8 @@ type Reward = {
   is_active: boolean;
 };
 
+type Adjustment = "add" | "deduct";
+
 type Props = {
   customers: Customer[];
   onStampsUpdated: (customerId: string, stamps: number) => void;
@@ -72,7 +74,7 @@ export default function LoyaltyRewardsManagement({
   const [search, setSearch] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
 
-  const [adjustment, setAdjustment] = useState<"add" | "deduct">("add");
+  const [adjustment, setAdjustment] = useState<Adjustment>("add");
   const [amount, setAmount] = useState("1");
   const [reason, setReason] = useState("");
 
@@ -287,7 +289,6 @@ export default function LoyaltyRewardsManagement({
       {error && <div style={styles.error}>{error}</div>}
       {message && <div style={styles.success}>{message}</div>}
 
-      {/* REWARD MANAGEMENT */}
       <div style={styles.subHeader}>
         <h3 style={styles.subHeading}>THE SIX STAMP REWARDS</h3>
         <span style={styles.smallText}>EDIT YOUR OFFERS</span>
@@ -332,9 +333,7 @@ export default function LoyaltyRewardsManagement({
                   </span>
                 </div>
 
-                <label style={styles.label}>
-                  REWARD NAME
-                </label>
+                <label style={styles.label}>REWARD NAME</label>
 
                 <input
                   style={inputStyle}
@@ -350,9 +349,7 @@ export default function LoyaltyRewardsManagement({
                   }
                 />
 
-                <label style={styles.label}>
-                  DESCRIPTION
-                </label>
+                <label style={styles.label}>DESCRIPTION</label>
 
                 <textarea
                   style={{
@@ -422,7 +419,6 @@ export default function LoyaltyRewardsManagement({
         REFRESH REWARDS ↻
       </button>
 
-      {/* CUSTOMER STAMP MANAGEMENT */}
       <div style={styles.divider} />
 
       <div style={styles.subHeader}>
