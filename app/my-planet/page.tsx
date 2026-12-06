@@ -143,6 +143,17 @@ export default function MyPlanetPage() {
   const loyalty = data.loyalty!;
   const wallet = data.wallet!;
 
+  // LOYALTY PROGRESS
+
+  const stampsTowardNextReward =
+    loyalty.stamps % loyalty.target;
+
+  const availableRewards =
+    Math.floor(loyalty.stamps / loyalty.target);
+
+  const stampsRemaining =
+    loyalty.target - stampsTowardNextReward;
+
   const activeRewards = (loyalty.rewards || [])
     .filter(
       (reward) =>
@@ -187,7 +198,7 @@ export default function MyPlanetPage() {
             <h2>Little rewards. Big love.</h2>
           </div>
           <span style={styles.stampCount}>
-            {loyalty.stamps}/{loyalty.target}
+            {loyalty.stamps} STAMPS
           </span>
         </div>
 
@@ -197,20 +208,28 @@ export default function MyPlanetPage() {
               key={index}
               style={{
                 ...styles.stamp,
-                ...(index < loyalty.stamps ? styles.stampFilled : {}),
+                ...(index < stampsTowardNextReward
+                  ? styles.stampFilled
+                  : {}),
               }}
             >
-              {index < loyalty.stamps ? "✓" : index + 1}
+              {index < stampsTowardNextReward ? "✓" : index + 1}
             </div>
           ))}
         </div>
 
         <p style={styles.cardNote}>
-          {loyalty.rewardUnlocked
-            ? "You've unlocked your reward. Enjoy!"
-            : `${loyalty.target - loyalty.stamps} more ${
-                loyalty.target - loyalty.stamps === 1 ? "stamp" : "stamps"
-              } until your reward.`}
+          {availableRewards > 0
+            ? `${availableRewards} ${
+                availableRewards === 1 ? "reward" : "rewards"
+              } available. ${
+                stampsTowardNextReward > 0
+                  ? `${stampsTowardNextReward} of ${loyalty.target} stamps collected towards your next reward.`
+                  : "Your next reward starts with your next stamp."
+              }`
+            : `${stampsRemaining} more ${
+                stampsRemaining === 1 ? "stamp" : "stamps"
+              } until your first reward.`}
         </p>
       </section>
 
