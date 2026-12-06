@@ -6,6 +6,13 @@ import BirthdayCard from "./birthday-card";
 import GameChallenge from "./game-challenge";
 import SpinWheel from "./spin-wheel";
 
+type LoyaltyReward = {
+  stampNumber: number;
+  name: string;
+  description: string;
+  active: boolean;
+};
+
 type Dashboard = {
   success: boolean;
   authenticated: boolean;
@@ -19,6 +26,7 @@ type Dashboard = {
     stamps: number;
     target: number;
     rewardUnlocked: boolean;
+    rewards?: LoyaltyReward[];
   };
   wallet?: {
     balancePence: number;
@@ -135,6 +143,15 @@ export default function MyPlanetPage() {
   const loyalty = data.loyalty!;
   const wallet = data.wallet!;
 
+  const activeRewards = (loyalty.rewards || [])
+    .filter(
+      (reward) =>
+        reward.active &&
+        (reward.name.trim() !== "" ||
+          reward.description.trim() !== "")
+    )
+    .sort((a, b) => a.stampNumber - b.stampNumber);
+
   return (
     <main style={styles.page}>
       <header style={styles.header}>
@@ -160,6 +177,8 @@ export default function MyPlanetPage() {
       </section>
 
       {error && <p style={styles.error}>{error}</p>}
+
+      {/* LOYALTY CARD */}
 
       <section style={styles.card}>
         <div style={styles.cardTop}>
@@ -195,6 +214,93 @@ export default function MyPlanetPage() {
         </p>
       </section>
 
+      {/* YOUR REWARDS */}
+
+      <section style={styles.rewardsSection}>
+        <div style={styles.rewardsHeading}>
+          <div>
+            <p style={styles.eyebrow}>A LITTLE SOMETHING FOR YOU</p>
+            <h2>Your rewards.</h2>
+          </div>
+          <span style={styles.rewardTotal}>
+            {activeRewards.length} AVAILABLE
+          </span>
+        </div>
+
+        {activeRewards.length === 0 ? (
+          <div style={styles.noRewards}>
+            <h3>Rewards are on their way.</h3>
+            <p style={styles.muted}>
+              Keep collecting your stamps. New rewards will appear here.
+            </p>
+          </div>
+        ) : (
+          <div style={styles.rewardList}>
+            {activeRewards.map((reward) => {
+              const unlocked = loyalty.stamps >= reward.stampNumber;
+
+              return (
+                <div
+                  key={reward.stampNumber}
+                  style={styles.rewardCard}
+                >
+                  <div style={styles.rewardTop}>
+                    <span style={styles.rewardStamp}>
+                      STAMP {reward.stampNumber}
+                    </span>
+
+                    <span
+                      style={{
+                        ...styles.rewardStatus,
+                        ...(unlocked
+                          ? styles.rewardUnlocked
+                          : styles.rewardWaiting),
+                      }}
+                    >
+                      {unlocked ? "UNLOCKED" : "IN PROGRESS"}
+                    </span>
+                  </div>
+
+                  <h3 style={styles.rewardName}>
+                    {reward.name || `Reward ${reward.stampNumber}`}
+                  </h3>
+
+                  {reward.description && (
+                    <p style={styles.rewardDescription}>
+                      {reward.description}
+                    </p>
+                  )}
+
+                  <div style={styles.rewardProgress}>
+                    <div
+                      style={{
+                        ...styles.rewardProgressFill,
+                        width: `${Math.min(
+                          100,
+                          (loyalty.stamps / reward.stampNumber) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+
+                  <p style={styles.rewardProgressText}>
+                    {unlocked
+                      ? "You've reached this reward. Enjoy!"
+                      : `${reward.stampNumber - loyalty.stamps} more ${
+                          reward.stampNumber - loyalty.stamps === 1
+                            ? "stamp"
+                            : "stamps"
+                        } to unlock`}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* PLANET WALLET */}
+
       <section style={styles.wallet}>
         <div>
           <p style={styles.eyebrow}>YOUR PLANET WALLET</p>
@@ -208,6 +314,8 @@ export default function MyPlanetPage() {
           Top up
         </a>
       </section>
+
+      {/* RECENT ACTIVITY */}
 
       <section style={styles.section}>
         <div style={styles.sectionHeading}>
@@ -234,15 +342,18 @@ export default function MyPlanetPage() {
       </section>
 
       {/* BIRTHDAY REWARDS */}
-<BirthdayCard dateOfBirth={customer.dateOfBirth || null} />
 
-{/* THE 10 SECOND CHALLENGE */}
-<GameChallenge />
+      <BirthdayCard dateOfBirth={customer.dateOfBirth || null} />
 
-{/* SPIN THE WHEEL */}
-<div style={{ marginTop: "24px" }}>
-  <SpinWheel />
-</div>
+      {/* THE 10 SECOND CHALLENGE */}
+
+      <GameChallenge />
+
+      {/* SPIN THE WHEEL */}
+
+      <div style={{ marginTop: "24px" }}>
+        <SpinWheel />
+      </div>
 
       <footer style={styles.footer}>
         PLANET HEALTH · YOUR MEMBERSHIP, ALL IN ONE PLACE.
@@ -330,6 +441,96 @@ const styles: Record<string, React.CSSProperties> = {
   cardNote: {
     fontSize: "13px",
     fontWeight: 600,
+  },
+  rewardsSection: {
+    marginBottom: "25px",
+  },
+  rewardsHeading: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "10px",
+    marginBottom: "15px",
+  },
+  rewardTotal: {
+    fontSize: "9px",
+    fontWeight: 800,
+    letterSpacing: "1px",
+    color: "#77716B",
+    whiteSpace: "nowrap",
+  },
+  rewardList: {
+    display: "grid",
+    gap: "12px",
+  },
+  rewardCard: {
+    background: "#FFFFFF",
+    borderRadius: "16px",
+    padding: "20px",
+    border: "1px solid #E3DDD6",
+  },
+  rewardTop: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "10px",
+    marginBottom: "14px",
+  },
+  rewardStamp: {
+    fontSize: "10px",
+    fontWeight: 900,
+    letterSpacing: "1px",
+    color: "#77716B",
+  },
+  rewardStatus: {
+    fontSize: "9px",
+    fontWeight: 900,
+    letterSpacing: "0.8px",
+    padding: "6px 9px",
+    borderRadius: "20px",
+  },
+  rewardUnlocked: {
+    background: "#E5F8D8",
+    color: "#246B0B",
+  },
+  rewardWaiting: {
+    background: "#F0EBE6",
+    color: "#77716B",
+  },
+  rewardName: {
+    fontSize: "19px",
+    fontWeight: 900,
+    margin: "0 0 7px",
+  },
+  rewardDescription: {
+    fontSize: "13px",
+    color: "#77716B",
+    lineHeight: 1.6,
+    margin: "0 0 16px",
+  },
+  rewardProgress: {
+    height: "6px",
+    background: "#E9E3DC",
+    borderRadius: "10px",
+    overflow: "hidden",
+  },
+  rewardProgressFill: {
+    height: "100%",
+    background: "#45E017",
+    borderRadius: "10px",
+    transition: "width 0.3s ease",
+  },
+  rewardProgressText: {
+    fontSize: "11px",
+    color: "#77716B",
+    margin: "9px 0 0",
+    fontWeight: 600,
+  },
+  noRewards: {
+    background: "#FFFFFF",
+    borderRadius: "16px",
+    padding: "22px",
+    border: "1px solid #E3DDD6",
   },
   wallet: {
     background: "#111111",
