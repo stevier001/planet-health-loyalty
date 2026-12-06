@@ -414,15 +414,13 @@ export default function CustomerStampManagement({
             )}
 
             {message && (
-              <div style={styles.success}>
-                {message}
-                {!error && (
-                  <div style={styles.auditNote}>
-                    {`New balance: ${resultingBalance ?? selectedCustomer.stamps} / 6`}
-                  </div>
-                )}
-              </div>
-            )}
+  <div style={styles.success}>
+    {message}
+    <div style={styles.auditNote}>
+      New balance: {selectedCustomer.stamps} / 6
+    </div>
+  </div>
+)}
 
             <button
               type="button"
