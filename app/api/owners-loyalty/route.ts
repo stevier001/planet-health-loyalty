@@ -5,29 +5,23 @@ import { verifyOwnerSession } from "../../../lib/owners-auth";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_STAMPS = 6;
+const MAX_REWARD_STAMPS = 6;
+const MAX_BULK_CUSTOMERS = 500;
+const MAX_ADJUSTMENT = 10000;
 
 type Adjustment = "add" | "deduct";
 
 function jsonError(message: string, status = 400) {
-  return NextResponse.json(
-    { success: false, message },
-    { status }
-  );
+  return NextResponse.json({ success: false, message }, { status });
 }
 
 function getDatabaseSettings() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!url || !key) {
-    throw new Error("Supabase settings are missing");
-  }
+  if (!url || !key) throw new Error("Supabase settings are missing");
 
-  return {
-    baseUrl: url.replace(/\/$/, ""),
-    key,
-  };
+  return { baseUrl: url.replace(/\/$/, ""), key };
 }
 
 function databaseHeaders(key: string) {
@@ -51,16 +45,13 @@ function getShopifySettings() {
 }
 
 async function getShopifyAccessToken() {
-  const { shop, clientId, clientSecret } =
-    getShopifySettings();
+  const { shop, clientId, clientSecret } = getShopifySettings();
 
   const response = await fetch(
     `https://${shop}/admin/oauth/access_token`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_id: clientId,
         client_secret: clientSecret,
@@ -82,21 +73,21 @@ async function getShopifyAccessToken() {
 
 function getShopifyEndpoint() {
   const { shop } = getShopifySettings();
-
   return `https://${shop}/admin/api/2026-04/graphql.json`;
 }
 
 async function shopifyGraphQL(
   query: string,
-  variables: Record<string, unknown>
+  variables: Record<string, unknown>,
+  accessToken?: string
 ) {
-  const accessToken = await getShopifyAccessToken();
+  const token = accessToken || await getShopifyAccessToken();
 
   const response = await fetch(getShopifyEndpoint(), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Shopify-Access-Token": accessToken,
+      "X-Shopify-Access-Token": token,
     },
     body: JSON.stringify({ query, variables }),
     cache: "no-store",
@@ -117,6 +108,129 @@ function validCustomerId(value: unknown): value is string {
     typeof value === "string" &&
     /^gid:\/\/shopify\/Customer\/\d+$/.test(value)
   );
+}
+
+function validAmount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= MAX_ADJUSTMENT
+  );
+}
+
+async function getCustomerStamps(
+  customerId: string,
+  accessToken: string
+) {
+  const data = await shopifyGraphQL(
+    `
+      query GetCustomerStamps($id: ID!) {
+        customer(id: $id) {
+          id
+          metafield(namespace: "loyalty", key: "stamps") {
+            value
+          }
+        }
+      }
+    `,
+    { id: customerId },
+    accessToken
+  );
+
+  const customer = data?.customer;
+
+  if (!customer) {
+    throw new Error("Customer not found");
+  }
+
+  const raw = customer.metafield?.value;
+
+  const stamps =
+    raw === null || raw === undefined || raw === ""
+      ? 0
+      : Number(raw);
+
+  if (!Number.isSafeInteger(stamps) || stamps < 0) {
+    throw new Error("Customer has an invalid stamp balance");
+  }
+
+  return stamps;
+}
+
+async function saveCustomerStamps(
+  customerId: string,
+  stamps: number,
+  accessToken: string
+) {
+  const data = await shopifyGraphQL(
+    `
+      mutation SaveCustomerStamp($metafields: [MetafieldsSetInput!]!) {
+        metafieldsSet(metafields: $metafields) {
+          metafields {
+            value
+          }
+          userErrors {
+            field
+            message
+          }
+        }
+      }
+    `,
+    {
+      metafields: [
+        {
+          ownerId: customerId,
+          namespace: "loyalty",
+          key: "stamps",
+          type: "number_integer",
+          value: String(stamps),
+        },
+      ],
+    },
+    accessToken
+  );
+
+  const result = data?.metafieldsSet;
+
+  if (!result || result.userErrors?.length) {
+    console.error("Shopify stamp update errors:", result?.userErrors);
+    throw new Error("Unable to save customer stamps");
+  }
+}
+
+async function recordActivity(
+  customerId: string,
+  eventType: string,
+  metadata: Record<string, unknown>
+) {
+  const { baseUrl, key } = getDatabaseSettings();
+
+  const response = await fetch(
+    `${baseUrl}/rest/v1/loyalty_activity`,
+    {
+      method: "POST",
+      headers: {
+        ...databaseHeaders(key),
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify([
+        {
+          customer_id: customerId,
+          event_type: eventType,
+          metadata,
+        },
+      ]),
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    console.error("Loyalty activity logging failed:", await response.text());
+    return false;
+  }
+
+  return true;
 }
 
 /**
@@ -140,28 +254,19 @@ export async function GET(request: NextRequest) {
     );
 
     if (!response.ok) {
-      console.error(
-        "Rewards lookup failed:",
-        await response.text()
-      );
-
+      console.error("Rewards lookup failed:", await response.text());
       throw new Error("Unable to load rewards");
     }
 
-    const rewards = await response.json();
-
     return NextResponse.json({
       success: true,
-      rewards,
+      rewards: await response.json(),
     });
   } catch (error) {
     console.error("Owners loyalty GET error:", error);
 
     return NextResponse.json(
-      {
-        success: false,
-        message: "Unable to load loyalty rewards.",
-      },
+      { success: false, message: "Unable to load loyalty rewards." },
       { status: 500 }
     );
   }
@@ -187,27 +292,20 @@ export async function PATCH(request: NextRequest) {
     if (
       !Number.isInteger(stampNumber) ||
       stampNumber < 1 ||
-      stampNumber > MAX_STAMPS
+      stampNumber > MAX_REWARD_STAMPS
     ) {
       return jsonError("Invalid stamp number");
     }
 
-    if (
-      typeof rewardName !== "string" ||
-      rewardName.length > 120
-    ) {
-      return jsonError(
-        "Reward name must be 120 characters or fewer"
-      );
+    if (typeof rewardName !== "string" || rewardName.length > 120) {
+      return jsonError("Reward name must be 120 characters or fewer");
     }
 
     if (
       typeof rewardDescription !== "string" ||
       rewardDescription.length > 500
     ) {
-      return jsonError(
-        "Reward description must be 500 characters or fewer"
-      );
+      return jsonError("Reward description must be 500 characters or fewer");
     }
 
     if (typeof isActive !== "boolean") {
@@ -216,14 +314,8 @@ export async function PATCH(request: NextRequest) {
 
     const { baseUrl, key } = getDatabaseSettings();
 
-    const updateUrl = new URL(
-      `${baseUrl}/rest/v1/loyalty_rewards`
-    );
-
-    updateUrl.searchParams.set(
-      "stamp_number",
-      `eq.${stampNumber}`
-    );
+    const updateUrl = new URL(`${baseUrl}/rest/v1/loyalty_rewards`);
+    updateUrl.searchParams.set("stamp_number", `eq.${stampNumber}`);
 
     const response = await fetch(updateUrl.toString(), {
       method: "PATCH",
@@ -242,11 +334,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (!response.ok) {
-      console.error(
-        "Reward update failed:",
-        await response.text()
-      );
-
+      console.error("Reward update failed:", await response.text());
       throw new Error("Unable to update reward");
     }
 
@@ -265,10 +353,7 @@ export async function PATCH(request: NextRequest) {
     console.error("Owners loyalty PATCH error:", error);
 
     return NextResponse.json(
-      {
-        success: false,
-        message: "Unable to update reward.",
-      },
+      { success: false, message: "Unable to update reward." },
       { status: 500 }
     );
   }
@@ -276,11 +361,22 @@ export async function PATCH(request: NextRequest) {
 
 /**
  * POST
- * Manually add or deduct customer stamps.
  *
- * Shopify remains the source of truth for the balance.
- * Every successful adjustment is recorded in loyalty_activity.
- * A reason is optional.
+ * Individual adjustment:
+ * {
+ *   customerId,
+ *   adjustment: "add" | "deduct",
+ *   amount,
+ *   reason?
+ * }
+ *
+ * Bulk campaign:
+ * {
+ *   action: "bulk_add",
+ *   customerIds: [...],
+ *   amount,
+ *   reason?
+ * }
  */
 export async function POST(request: NextRequest) {
   try {
@@ -290,96 +386,151 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
 
+    const amount = body.amount;
+    const reason =
+      typeof body.reason === "string" ? body.reason.trim() : "";
+
+    if (!validAmount(amount)) {
+      return jsonError(
+        `Amount must be a whole number between 1 and ${MAX_ADJUSTMENT}.`
+      );
+    }
+
+    if (reason.length > 500) {
+      return jsonError("Reason must be 500 characters or fewer");
+    }
+
+    const accessToken = await getShopifyAccessToken();
+
+    // BULK STAMP CAMPAIGN
+    if (body.action === "bulk_add") {
+      const customerIds = body.customerIds;
+
+      if (
+        !Array.isArray(customerIds) ||
+        customerIds.length < 1 ||
+        customerIds.length > MAX_BULK_CUSTOMERS ||
+        !customerIds.every(validCustomerId)
+      ) {
+        return jsonError(
+          `Choose between 1 and ${MAX_BULK_CUSTOMERS} valid customers.`
+        );
+      }
+
+      const uniqueIds = [...new Set(customerIds)];
+
+      if (uniqueIds.length !== customerIds.length) {
+        return jsonError("Duplicate customers were included.");
+      }
+
+      const campaignId = crypto.randomUUID();
+      const campaignAt = new Date().toISOString();
+
+      const results: Array<{
+        customerId: string;
+        previousStamps?: number;
+        stamps?: number;
+        success: boolean;
+        message?: string;
+        auditLogged?: boolean;
+      }> = [];
+
+      // Process sequentially to avoid flooding Shopify.
+      for (const customerId of uniqueIds) {
+        try {
+          const previousStamps = await getCustomerStamps(
+            customerId,
+            accessToken
+          );
+
+          const newStamps = previousStamps + amount;
+
+          if (!Number.isSafeInteger(newStamps)) {
+            throw new Error("Resulting stamp balance is too large");
+          }
+
+          await saveCustomerStamps(
+            customerId,
+            newStamps,
+            accessToken
+          );
+
+          const auditLogged = await recordActivity(
+            customerId,
+            "stamp_added_by_owner",
+            {
+              source: "owners_bulk_campaign",
+              campaign_id: campaignId,
+              campaign_at: campaignAt,
+              adjustment: "add",
+              amount,
+              previous_stamps: previousStamps,
+              new_stamps: newStamps,
+              reason,
+            }
+          );
+
+          results.push({
+            customerId,
+            previousStamps,
+            stamps: newStamps,
+            success: true,
+            auditLogged,
+          });
+        } catch (error) {
+          results.push({
+            customerId,
+            success: false,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Unable to update this customer.",
+          });
+        }
+      }
+
+      const succeeded = results.filter((item) => item.success).length;
+      const failed = results.length - succeeded;
+
+      return NextResponse.json({
+        success: failed === 0,
+        campaignId,
+        amount,
+        totalCustomers: results.length,
+        succeeded,
+        failed,
+        results,
+        message:
+          failed === 0
+            ? `Campaign complete. ${succeeded} customers received ${amount} bonus stamp${amount === 1 ? "" : "s"}.`
+            : `Campaign partially completed. ${succeeded} succeeded and ${failed} failed. Check the results before retrying.`,
+      });
+    }
+
+    // INDIVIDUAL OWNER ADJUSTMENT
     const customerId = body.customerId;
     const adjustment = body.adjustment as Adjustment;
-    const amount = Number(body.amount);
 
-    const reason =
-      typeof body.reason === "string"
-        ? body.reason.trim()
-        : "";
-
-    // 1. Validate the customer.
     if (!validCustomerId(customerId)) {
       return jsonError("Invalid Shopify customer ID");
     }
 
-    // 2. Validate the adjustment type.
-    if (
-      adjustment !== "add" &&
-      adjustment !== "deduct"
-    ) {
+    if (adjustment !== "add" && adjustment !== "deduct") {
       return jsonError("Invalid adjustment type");
     }
 
-    // 3. Validate the number of stamps.
-    if (
-      !Number.isInteger(amount) ||
-      amount < 1 ||
-      amount > MAX_STAMPS
-    ) {
-      return jsonError(
-        "Adjustment must be between 1 and 6 stamps"
-      );
-    }
-
-    // 4. Validate the optional reason.
-    if (reason.length > 500) {
-      return jsonError(
-        "Reason must be 500 characters or fewer"
-      );
-    }
-
-    // 5. Retrieve the current Shopify stamp balance.
-    const customerData = await shopifyGraphQL(
-      `
-        query GetCustomerStamps($id: ID!) {
-          customer(id: $id) {
-            id
-            metafield(namespace: "loyalty", key: "stamps") {
-              value
-            }
-          }
-        }
-      `,
-      { id: customerId }
+    const currentStamps = await getCustomerStamps(
+      customerId,
+      accessToken
     );
 
-    const customer = customerData?.customer;
-
-    if (!customer) {
-      return jsonError("Customer not found", 404);
-    }
-
-    const rawStamps = customer.metafield?.value;
-
-    const currentStamps =
-      rawStamps === null ||
-      rawStamps === undefined ||
-      rawStamps === ""
-        ? 0
-        : Number(rawStamps);
-
-    if (
-      !Number.isInteger(currentStamps) ||
-      currentStamps < 0 ||
-      currentStamps > MAX_STAMPS
-    ) {
-      throw new Error(
-        "Customer has an invalid stamp balance"
-      );
-    }
-
-    // 6. Calculate the new balance.
     const newStamps =
       adjustment === "add"
         ? currentStamps + amount
         : currentStamps - amount;
 
-    if (newStamps > MAX_STAMPS) {
-      return jsonError(
-        "This adjustment would exceed the six-stamp reward limit."
-      );
+    if (!Number.isSafeInteger(newStamps)) {
+      return jsonError("Resulting stamp balance is too large");
     }
 
     if (newStamps < 0) {
@@ -388,136 +539,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (newStamps === currentStamps) {
-      return jsonError(
-        "No stamp adjustment is required."
-      );
-    }
-
-    // 7. Save the new balance to Shopify.
-    const saveData = await shopifyGraphQL(
-      `
-        mutation SaveCustomerStamp($metafields: [MetafieldsSetInput!]!) {
-          metafieldsSet(metafields: $metafields) {
-            metafields {
-              value
-            }
-            userErrors {
-              field
-              message
-            }
-          }
-        }
-      `,
-      {
-        metafields: [
-          {
-            ownerId: customerId,
-            namespace: "loyalty",
-            key: "stamps",
-            type: "number_integer",
-            value: String(newStamps),
-          },
-        ],
-      }
-    );
-
-    const saveResult = saveData?.metafieldsSet;
-
-    if (
-      !saveResult ||
-      saveResult.userErrors?.length
-    ) {
-      console.error(
-        "Shopify stamp update errors:",
-        saveResult?.userErrors
-      );
-
-      throw new Error(
-        "Unable to save customer stamps"
-      );
-    }
-
-    // 8. Record the adjustment in Supabase.
-    const { baseUrl, key } = getDatabaseSettings();
-
-    const eventType =
-      adjustment === "add"
-        ? "stamp_added_by_owner"
-        : "stamp_deducted_by_owner";
+    await saveCustomerStamps(customerId, newStamps, accessToken);
 
     const adjustedAt = new Date().toISOString();
 
-    const metadata = {
-      source: "owners_dashboard",
-      adjustment,
-      amount,
-      previous_stamps: currentStamps,
-      new_stamps: newStamps,
-      reason,
-      adjusted_at: adjustedAt,
-    };
-
-    const activityRows: Array<{
-      customer_id: string;
-      event_type: string;
-      metadata: Record<string, unknown>;
-    }> = [
+    const auditLogged = await recordActivity(
+      customerId,
+      adjustment === "add"
+        ? "stamp_added_by_owner"
+        : "stamp_deducted_by_owner",
       {
-        customer_id: customerId,
-        event_type: eventType,
-        metadata,
-      },
-    ];
-
-    // Record a reward unlock when an adjustment
-    // takes the customer from below six stamps to six.
-    if (
-      currentStamps < MAX_STAMPS &&
-      newStamps === MAX_STAMPS
-    ) {
-      activityRows.push({
-        customer_id: customerId,
-        event_type: "reward_unlocked",
-        metadata: {
-          ...metadata,
-        },
-      });
-    }
-
-    // 9. Save the activity history.
-    let auditLogged = false;
-
-    try {
-      const auditResponse = await fetch(
-        `${baseUrl}/rest/v1/loyalty_activity`,
-        {
-          method: "POST",
-          headers: {
-            ...databaseHeaders(key),
-            Prefer: "return=minimal",
-          },
-          body: JSON.stringify(activityRows),
-          cache: "no-store",
-        }
-      );
-
-      if (!auditResponse.ok) {
-        console.error(
-          "Owner stamp audit logging failed:",
-          await auditResponse.text()
-        );
-      } else {
-        auditLogged = true;
+        source: "owners_dashboard",
+        adjustment,
+        amount,
+        previous_stamps: currentStamps,
+        new_stamps: newStamps,
+        reason,
+        adjusted_at: adjustedAt,
       }
-    } catch (auditError) {
-      console.error(
-        "Owner stamp audit logging error:",
-        auditError
-      );
-    }
+    );
 
-    // 10. Return the updated balance.
     return NextResponse.json({
       success: true,
       customerId,
@@ -525,12 +566,9 @@ export async function POST(request: NextRequest) {
       stamps: newStamps,
       adjustment,
       amount,
-      reward: newStamps >= MAX_STAMPS,
+      reward: newStamps >= MAX_REWARD_STAMPS,
       auditLogged,
-      message:
-        newStamps === MAX_STAMPS
-          ? "Stamps updated. Reward unlocked!"
-          : "Customer stamps updated successfully.",
+      message: "Customer stamps updated successfully.",
     });
   } catch (error) {
     console.error("Owners loyalty POST error:", error);
@@ -539,7 +577,9 @@ export async function POST(request: NextRequest) {
       {
         success: false,
         message:
-          "Unable to update customer stamps. Please try again.",
+          error instanceof Error
+            ? error.message
+            : "Unable to update customer stamps. Please try again.",
       },
       { status: 500 }
     );
