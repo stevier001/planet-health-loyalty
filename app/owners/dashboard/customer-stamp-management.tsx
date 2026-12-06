@@ -385,27 +385,29 @@ export default function CustomerStampManagement({
               </div>
             </div>
 
-            {validAmount && (
-              <div style={styles.preview}>
-                <span>NEW BALANCE</span>
+            {!message && validAmount && (
+  <>
+    <div style={styles.preview}>
+      <span>NEW BALANCE</span>
 
-                <strong
-                  style={{
-                    color: balanceIsValid ? "#45e017" : "#c62828",
-                  }}
-                >
-                  {resultingBalance} / 6
-                </strong>
-              </div>
-            )}
+      <strong
+        style={{
+          color: balanceIsValid ? "#45e017" : "#c62828",
+        }}
+      >
+        {resultingBalance} / 6
+      </strong>
+    </div>
 
-            {!balanceIsValid && validAmount && (
-              <p style={styles.validation}>
-                {adjustment === "add"
-                  ? "This would exceed the six-stamp limit."
-                  : "This would take the customer below zero stamps."}
-              </p>
-            )}
+    {!balanceIsValid && (
+      <p style={styles.validation}>
+        {adjustment === "add"
+          ? "This would exceed the six-stamp limit."
+          : "This would take the customer below zero stamps."}
+      </p>
+    )}
+  </>
+)}
 
             {error && (
               <div style={styles.error}>
