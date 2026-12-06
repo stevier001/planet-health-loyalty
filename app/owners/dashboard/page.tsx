@@ -654,10 +654,12 @@ export default function OwnersDashboard() {
             <StaffManagement />
 
             {/* LOYALTY & REWARDS MANAGEMENT */}
-            <LoyaltyRewardsManagement
-              customers={loyaltyCustomers}
-              onStampsUpdated={updateCustomerStamps}
-            />
+            <div style={{ marginTop: "24px" }}>
+              <LoyaltyRewardsManagement
+                customers={loyaltyCustomers}
+                onStampsUpdated={updateCustomerStamps}
+              />
+            </div>
 
             {/* REFLEX TAP CHALLENGE */}
             <ReflexTapManagement />
