@@ -191,7 +191,41 @@ export async function GET(request: NextRequest) {
         ? Math.min(6, Math.max(0, Math.floor(parsedStamps)))
         : 0;
 
-    // 3. Retrieve the existing wallet account.
+    // 3. Retrieve the six rewards configured by the owner.
+
+    const rewardsResponse = await fetch(
+      `${baseUrl}/rest/v1/loyalty_rewards?select=stamp_number,reward_name,reward_description,is_active&order=stamp_number.asc`,
+      {
+        headers: supabaseHeaders,
+        cache: "no-store",
+      }
+    );
+
+    if (!rewardsResponse.ok) {
+      console.error(
+        "My Planet rewards lookup failed:",
+        await rewardsResponse.text()
+      );
+      throw new Error("Could not retrieve loyalty rewards");
+    }
+
+    const rewardsData = await rewardsResponse.json();
+
+    const rewards = Array.isArray(rewardsData)
+      ? rewardsData.map((reward: {
+          stamp_number: number;
+          reward_name: string;
+          reward_description: string;
+          is_active: boolean;
+        }) => ({
+          stampNumber: Number(reward.stamp_number),
+          name: reward.reward_name || "",
+          description: reward.reward_description || "",
+          active: Boolean(reward.is_active),
+        }))
+      : [];
+
+    // 4. Retrieve the existing wallet account.
 
     const accountResponse = await fetch(
       `${baseUrl}/rest/v1/wallet_accounts?customer_id=eq.${encodeURIComponent(customerGid)}&select=balance_pence,currency`,
@@ -212,7 +246,7 @@ export async function GET(request: NextRequest) {
       currency: "GBP",
     };
 
-    // 4. Retrieve the customer's recent wallet transactions.
+    // 5. Retrieve the customer's recent wallet transactions.
 
     const transactionsResponse = await fetch(
       `${baseUrl}/rest/v1/wallet_transactions?customer_id=eq.${encodeURIComponent(customerGid)}&select=id,transaction_type,amount_pence,balance_after_pence,description,reference,created_at&order=created_at.desc&limit=50`,
@@ -228,7 +262,7 @@ export async function GET(request: NextRequest) {
 
     const transactions = await transactionsResponse.json();
 
-    // 5. Return the customer's dashboard information.
+    // 6. Return the customer's dashboard information.
 
     return NextResponse.json(
       {
@@ -244,6 +278,7 @@ export async function GET(request: NextRequest) {
           stamps,
           target: 6,
           rewardUnlocked: stamps >= 6,
+          rewards,
         },
         wallet: {
           balancePence: Number(account.balance_pence) || 0,
