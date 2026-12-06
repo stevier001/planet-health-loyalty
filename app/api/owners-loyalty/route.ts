@@ -280,6 +280,7 @@ export async function PATCH(request: NextRequest) {
  *
  * Shopify remains the source of truth for the balance.
  * Every successful adjustment is recorded in loyalty_activity.
+ * A reason is optional.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -292,15 +293,18 @@ export async function POST(request: NextRequest) {
     const customerId = body.customerId;
     const adjustment = body.adjustment as Adjustment;
     const amount = Number(body.amount);
+
     const reason =
       typeof body.reason === "string"
         ? body.reason.trim()
         : "";
 
+    // 1. Validate the customer.
     if (!validCustomerId(customerId)) {
       return jsonError("Invalid Shopify customer ID");
     }
 
+    // 2. Validate the adjustment type.
     if (
       adjustment !== "add" &&
       adjustment !== "deduct"
@@ -308,6 +312,7 @@ export async function POST(request: NextRequest) {
       return jsonError("Invalid adjustment type");
     }
 
+    // 3. Validate the number of stamps.
     if (
       !Number.isInteger(amount) ||
       amount < 1 ||
@@ -318,13 +323,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 4. Validate the optional reason.
     if (reason.length > 500) {
-  return jsonError(
-    "Reason must be 500 characters or fewer"
-  );
-}
+      return jsonError(
+        "Reason must be 500 characters or fewer"
+      );
+    }
 
-    // 1. Retrieve the current Shopify stamp balance.
+    // 5. Retrieve the current Shopify stamp balance.
     const customerData = await shopifyGraphQL(
       `
         query GetCustomerStamps($id: ID!) {
@@ -364,7 +370,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Calculate the new balance.
+    // 6. Calculate the new balance.
     const newStamps =
       adjustment === "add"
         ? currentStamps + amount
@@ -388,7 +394,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Save the new balance to Shopify.
+    // 7. Save the new balance to Shopify.
     const saveData = await shopifyGraphQL(
       `
         mutation SaveCustomerStamp($metafields: [MetafieldsSetInput!]!) {
@@ -432,7 +438,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Record the adjustment in Supabase.
+    // 8. Record the adjustment in Supabase.
     const { baseUrl, key } = getDatabaseSettings();
 
     const eventType =
@@ -440,7 +446,23 @@ export async function POST(request: NextRequest) {
         ? "stamp_added_by_owner"
         : "stamp_deducted_by_owner";
 
-    const activityRows = [
+    const adjustedAt = new Date().toISOString();
+
+    const metadata = {
+      source: "owners_dashboard",
+      adjustment,
+      amount,
+      previous_stamps: currentStamps,
+      new_stamps: newStamps,
+      reason,
+      adjusted_at: adjustedAt,
+    };
+
+    const activityRows: Array<{
+      customer_id: string;
+      event_type: string;
+      metadata: Record<string, unknown>;
+    }> = [
       {
         customer_id: customerId,
         event_type: eventType,
@@ -448,10 +470,9 @@ export async function POST(request: NextRequest) {
       },
     ];
 
-    // Record a reward unlock when an owner adjustment
+    // Record a reward unlock when an adjustment
     // takes the customer from below six stamps to six.
     if (
-      adjustment === "add" &&
       currentStamps < MAX_STAMPS &&
       newStamps === MAX_STAMPS
     ) {
@@ -464,6 +485,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // 9. Save the activity history.
     let auditLogged = false;
 
     try {
@@ -495,6 +517,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 10. Return the updated balance.
     return NextResponse.json({
       success: true,
       customerId,
@@ -505,8 +528,7 @@ export async function POST(request: NextRequest) {
       reward: newStamps >= MAX_STAMPS,
       auditLogged,
       message:
-        newStamps === MAX_STAMPS &&
-        adjustment === "add"
+        newStamps === MAX_STAMPS
           ? "Stamps updated. Reward unlocked!"
           : "Customer stamps updated successfully.",
     });
