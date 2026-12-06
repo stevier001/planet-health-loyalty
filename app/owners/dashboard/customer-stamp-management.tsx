@@ -33,7 +33,6 @@ export default function CustomerStampManagement({
     total: number;
   } | null>(null);
 
-  // Only customers who are registered Planet Health loyalty members.
   const loyaltyMembers = useMemo(
     () => customers.filter((customer) => customer.loyaltyMember),
     [customers]
@@ -92,7 +91,26 @@ export default function CustomerStampManagement({
 
       const result = await response.json();
 
-      if (!response.ok || !result.success) {
+      // If the API returned individual results, refresh every
+      // successfully updated customer's displayed balance,
+      // even when other customers in the campaign failed.
+      if (Array.isArray(result.results)) {
+        for (const item of result.results) {
+          const customerId = item.customerId || item.customer_id;
+          const newBalance = Number(item.stamps ?? item.newStamps);
+
+          if (
+            item.success === true &&
+            typeof customerId === "string" &&
+            Number.isSafeInteger(newBalance) &&
+            newBalance >= 0
+          ) {
+            onUpdated(customerId, newBalance);
+          }
+        }
+      }
+
+      if (!response.ok) {
         throw new Error(
           result.message || "Unable to apply the bulk stamp campaign."
         );
@@ -112,25 +130,15 @@ export default function CustomerStampManagement({
         result.message || "Bulk stamp campaign completed."
       );
 
-      // Update the dashboard's local customer balances when
-      // the API returns individual successful customer results.
-      if (Array.isArray(result.results)) {
-        for (const item of result.results) {
-          const customerId = item.customerId || item.customer_id;
-          const newBalance = Number(item.stamps ?? item.newStamps);
-
-          if (
-            item.success &&
-            typeof customerId === "string" &&
-            Number.isInteger(newBalance) &&
-            newBalance >= 0
-          ) {
-            onUpdated(customerId, newBalance);
-          }
-        }
+      if (failed > 0) {
+        setError(
+          "Some customers were not updated. Successful updates have been refreshed. Check the failed results before attempting another campaign, to avoid giving duplicate bonus stamps."
+        );
       }
 
-      setReason("");
+      if (failed === 0) {
+        setReason("");
+      }
     } catch (err) {
       setError(
         err instanceof Error
