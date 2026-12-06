@@ -208,7 +208,11 @@ export default function MyPlanetPage() {
         <div style={styles.cardTop}>
           <div>
             <p style={styles.eyebrow}>YOUR LOYALTY CARD</p>
-            <h2>Little rewards. Big love.</h2>
+            <h2>
+  Little rewards.
+  <br />
+  Big love.
+</h2>
           </div>
 
           <span style={styles.stampCount}>
