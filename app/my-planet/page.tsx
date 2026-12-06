@@ -123,7 +123,9 @@ export default function MyPlanetPage() {
     return (
       <main style={styles.page}>
         <section style={styles.loginCard}>
-          <div style={styles.logo}>MY PLANET<span>.</span></div>
+          <div style={styles.logo}>
+            MY PLANET<span>.</span>
+          </div>
           <h1>Welcome to your Planet.</h1>
           <p style={styles.muted}>
             Your loyalty, rewards and wallet, all in one place.
@@ -144,17 +146,19 @@ export default function MyPlanetPage() {
   const wallet = data.wallet!;
 
   // LOYALTY PROGRESS
+  // Shopify's loyalty.stamps value is the source of truth.
+
+  const target = Math.max(1, loyalty.target || 6);
+  const stamps = Math.max(0, Math.floor(loyalty.stamps || 0));
+
+  const availableRewards = Math.floor(stamps / target);
 
   const stampsTowardNextReward =
-  loyalty.stamps === 0
-    ? 0
-    : ((loyalty.stamps - 1) % loyalty.target) + 1;
+    stamps === 0
+      ? 0
+      : ((stamps - 1) % target) + 1;
 
-  const availableRewards =
-    Math.floor(loyalty.stamps / loyalty.target);
-
-  const stampsRemaining =
-    loyalty.target - stampsTowardNextReward;
+  const stampsRemaining = target - stampsTowardNextReward;
 
   const activeRewards = (loyalty.rewards || [])
     .filter(
@@ -169,9 +173,14 @@ export default function MyPlanetPage() {
     <main style={styles.page}>
       <header style={styles.header}>
         <div>
-          <div style={styles.logo}>MY PLANET<span>.</span></div>
-          <p style={styles.eyebrow}>YOUR PLANET HEALTH MEMBERSHIP</p>
+          <div style={styles.logo}>
+            MY PLANET<span>.</span>
+          </div>
+          <p style={styles.eyebrow}>
+            YOUR PLANET HEALTH MEMBERSHIP
+          </p>
         </div>
+
         <button
           style={styles.logout}
           onClick={logout}
@@ -182,7 +191,9 @@ export default function MyPlanetPage() {
       </header>
 
       <section style={styles.welcome}>
-        <p style={styles.eyebrow}>YOUR SPACE. YOUR REWARDS.</p>
+        <p style={styles.eyebrow}>
+          YOUR SPACE. YOUR REWARDS.
+        </p>
         <h1>Hello, {customer.firstName || "there"}.</h1>
         <p style={styles.muted}>
           Good to have you here.
@@ -199,13 +210,14 @@ export default function MyPlanetPage() {
             <p style={styles.eyebrow}>YOUR LOYALTY CARD</p>
             <h2>Little rewards. Big love.</h2>
           </div>
+
           <span style={styles.stampCount}>
-            {loyalty.stamps} STAMPS
+            {stamps} STAMPS
           </span>
         </div>
 
         <div style={styles.stamps}>
-          {Array.from({ length: loyalty.target }).map((_, index) => (
+          {Array.from({ length: target }).map((_, index) => (
             <div
               key={index}
               style={{
@@ -215,23 +227,30 @@ export default function MyPlanetPage() {
                   : {}),
               }}
             >
-              {index < stampsTowardNextReward ? "✓" : index + 1}
+              {index < stampsTowardNextReward
+                ? "✓"
+                : index + 1}
             </div>
           ))}
         </div>
 
         <p style={styles.cardNote}>
-          {availableRewards > 0
-            ? `${availableRewards} ${
-                availableRewards === 1 ? "reward" : "rewards"
-              } available. ${
-                stampsTowardNextReward > 0
-                  ? `${stampsTowardNextReward} of ${loyalty.target} stamps collected towards your next reward.`
-                  : "Your next reward starts with your next stamp."
-              }`
-            : `${stampsRemaining} more ${
-                stampsRemaining === 1 ? "stamp" : "stamps"
-              } until your first reward.`}
+          {availableRewards > 0 ? (
+            <>
+              {availableRewards}{" "}
+              {availableRewards === 1 ? "reward" : "rewards"}{" "}
+              available.{" "}
+              {stampsTowardNextReward < target
+                ? `${stampsTowardNextReward} of ${target} stamps collected towards your next reward.`
+                : "Your next reward starts with your next stamp."}
+            </>
+          ) : (
+            <>
+              {stampsRemaining} more{" "}
+              {stampsRemaining === 1 ? "stamp" : "stamps"}{" "}
+              until your first reward.
+            </>
+          )}
         </p>
       </section>
 
@@ -240,11 +259,14 @@ export default function MyPlanetPage() {
       <section style={styles.rewardsSection}>
         <div style={styles.rewardsHeading}>
           <div>
-            <p style={styles.eyebrow}>A LITTLE SOMETHING FOR YOU</p>
+            <p style={styles.eyebrow}>
+              A LITTLE SOMETHING FOR YOU
+            </p>
             <h2>Your rewards.</h2>
           </div>
+
           <span style={styles.rewardTotal}>
-            {activeRewards.length} AVAILABLE
+            {availableRewards} UNLOCKED
           </span>
         </div>
 
@@ -258,7 +280,13 @@ export default function MyPlanetPage() {
         ) : (
           <div style={styles.rewardList}>
             {activeRewards.map((reward) => {
-              const unlocked = loyalty.stamps >= reward.stampNumber;
+              const unlocked =
+                stamps >= reward.stampNumber;
+
+              const progress = Math.min(
+                100,
+                (stamps / reward.stampNumber) * 100
+              );
 
               return (
                 <div
@@ -296,10 +324,7 @@ export default function MyPlanetPage() {
                     <div
                       style={{
                         ...styles.rewardProgressFill,
-                        width: `${Math.min(
-                          100,
-                          (loyalty.stamps / reward.stampNumber) * 100
-                        )}%`,
+                        width: `${progress}%`,
                       }}
                     />
                   </div>
@@ -307,8 +332,8 @@ export default function MyPlanetPage() {
                   <p style={styles.rewardProgressText}>
                     {unlocked
                       ? "You've reached this reward. Enjoy!"
-                      : `${reward.stampNumber - loyalty.stamps} more ${
-                          reward.stampNumber - loyalty.stamps === 1
+                      : `${reward.stampNumber - stamps} more ${
+                          reward.stampNumber - stamps === 1
                             ? "stamp"
                             : "stamps"
                         } to unlock`}
@@ -324,10 +349,15 @@ export default function MyPlanetPage() {
 
       <section style={styles.wallet}>
         <div>
-          <p style={styles.eyebrow}>YOUR PLANET WALLET</p>
+          <p style={styles.eyebrow}>
+            YOUR PLANET WALLET
+          </p>
           <h2>{money(wallet.balancePence)}</h2>
-          <p style={styles.muted}>Available balance</p>
+          <p style={styles.muted}>
+            Available balance
+          </p>
         </div>
+
         <a
           href="https://planethealthclub.co.uk/pages/loyalty-rewards"
           style={styles.walletButton}
@@ -344,19 +374,30 @@ export default function MyPlanetPage() {
         </div>
 
         {wallet.transactions.length === 0 ? (
-          <p style={styles.muted}>Your transactions will appear here.</p>
+          <p style={styles.muted}>
+            Your transactions will appear here.
+          </p>
         ) : (
           wallet.transactions.slice(0, 5).map((transaction) => (
-            <div key={transaction.id} style={styles.transaction}>
+            <div
+              key={transaction.id}
+              style={styles.transaction}
+            >
               <div>
                 <strong>
-                  {transaction.description || transaction.transaction_type}
+                  {transaction.description ||
+                    transaction.transaction_type}
                 </strong>
                 <p style={styles.transactionDate}>
-                  {new Date(transaction.created_at).toLocaleDateString("en-GB")}
+                  {new Date(
+                    transaction.created_at
+                  ).toLocaleDateString("en-GB")}
                 </p>
               </div>
-              <strong>{money(transaction.amount_pence)}</strong>
+
+              <strong>
+                {money(transaction.amount_pence)}
+              </strong>
             </div>
           ))
         )}
@@ -364,7 +405,9 @@ export default function MyPlanetPage() {
 
       {/* BIRTHDAY REWARDS */}
 
-      <BirthdayCard dateOfBirth={customer.dateOfBirth || null} />
+      <BirthdayCard
+        dateOfBirth={customer.dateOfBirth || null}
+      />
 
       {/* THE 10 SECOND CHALLENGE */}
 
@@ -462,6 +505,7 @@ const styles: Record<string, React.CSSProperties> = {
   cardNote: {
     fontSize: "13px",
     fontWeight: 600,
+    lineHeight: 1.5,
   },
   rewardsSection: {
     marginBottom: "25px",
