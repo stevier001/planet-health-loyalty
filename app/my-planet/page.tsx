@@ -146,7 +146,9 @@ export default function MyPlanetPage() {
   // LOYALTY PROGRESS
 
   const stampsTowardNextReward =
-    loyalty.stamps % loyalty.target;
+  loyalty.stamps === 0
+    ? 0
+    : ((loyalty.stamps - 1) % loyalty.target) + 1;
 
   const availableRewards =
     Math.floor(loyalty.stamps / loyalty.target);
