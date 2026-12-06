@@ -6,8 +6,17 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SHOPIFY_API_VERSION = "2026-04";
-const STORE_DOMAIN = "5ieyjg-ax.myshopify.com";
 const SESSION_COOKIE = "__Host-myplanet_session";
+
+function getStoreDomain(): string {
+  const shop = process.env.SHOPIFY_SHOP;
+
+  if (!shop) {
+    throw new Error("SHOPIFY_SHOP environment variable is missing");
+  }
+
+  return shop.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
 
 function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -58,6 +67,7 @@ async function getCustomerGid(
 }
 
 async function getShopifyAccessToken(): Promise<string> {
+  const storeDomain = getStoreDomain();
   const apiKey = process.env.SHOPIFY_API_KEY;
   const apiSecret = process.env.SHOPIFY_API_SECRET;
 
@@ -66,7 +76,7 @@ async function getShopifyAccessToken(): Promise<string> {
   }
 
   const response = await fetch(
-    `https://${STORE_DOMAIN}/admin/oauth/access_token`,
+    `https://${storeDomain}/admin/oauth/access_token`,
     {
       method: "POST",
       headers: {
@@ -115,6 +125,7 @@ export async function GET(request: NextRequest) {
     }
 
     const baseUrl = supabaseUrl.replace(/\/$/, "");
+    const storeDomain = getStoreDomain();
 
     const supabaseHeaders = {
       apikey: serviceKey,
@@ -142,7 +153,7 @@ export async function GET(request: NextRequest) {
     `;
 
     const shopifyResponse = await fetch(
-      `https://${STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`,
+      `https://${storeDomain}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`,
       {
         method: "POST",
         headers: {
@@ -182,14 +193,15 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Read the actual Shopify stamp balance without capping it at six.
+
     const parsedStamps = Number(
       customer.loyaltyStamps?.value ?? 0
     );
 
-    const stamps =
-      Number.isFinite(parsedStamps)
-        ? Math.min(0, Math.max(0, Math.floor(parsedStamps)))
-        : 0;
+    const stamps = Number.isFinite(parsedStamps)
+      ? Math.max(0, Math.floor(parsedStamps))
+      : 0;
 
     // 3. Retrieve the six rewards configured by the owner.
 
