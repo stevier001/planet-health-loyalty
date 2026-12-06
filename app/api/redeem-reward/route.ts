@@ -6,7 +6,8 @@ export const runtime = "nodejs";
 
 async function recordRedemption(
   customerId: string,
-  stampsBefore: number
+  stampsBefore: number,
+  stampsAfter: number
 ) {
   const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -32,7 +33,8 @@ async function recordRedemption(
           event_type: "reward_redeemed",
           metadata: {
             stamps_before: stampsBefore,
-            stamps_after: 0,
+            stamps_after: stampsAfter,
+            stamps_deducted: 6,
             source: "staff_portal",
           },
         }),
@@ -109,7 +111,7 @@ export async function POST(request: NextRequest) {
       "X-Shopify-Access-Token": tokenData.access_token,
     };
 
-    // Check the customer's current stamp balance.
+    // 1. Retrieve the customer's current stamp balance.
     const customerResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -146,6 +148,7 @@ export async function POST(request: NextRequest) {
       ) || 0
     );
 
+    // 2. A reward requires at least six stamps.
     if (stampsBefore < 6) {
       return NextResponse.json(
         {
@@ -157,13 +160,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Reset the Shopify stamp balance after redemption.
+    // 3. Deduct six stamps instead of resetting the balance.
+    const stampsAfter = stampsBefore - 6;
+
+    // 4. Save the remaining balance to Shopify.
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
       body: JSON.stringify({
         query: `
-          mutation ResetCustomerStamps(
+          mutation UpdateCustomerStamps(
             $metafields: [MetafieldsSetInput!]!
           ) {
             metafieldsSet(metafields: $metafields) {
@@ -184,7 +190,7 @@ export async function POST(request: NextRequest) {
               namespace: "loyalty",
               key: "stamps",
               type: "number_integer",
-              value: "0",
+              value: String(stampsAfter),
             },
           ],
         },
@@ -199,16 +205,24 @@ export async function POST(request: NextRequest) {
       saveData.errors ||
       saveData.data?.metafieldsSet?.userErrors?.length
     ) {
-      throw new Error("Unable to reset customer stamps");
+      throw new Error("Unable to update customer stamps");
     }
 
-    // Record redemption after Shopify confirms the reset.
-    await recordRedemption(customerId, stampsBefore);
+    // 5. Record the redemption and actual remaining balance.
+    await recordRedemption(
+      customerId,
+      stampsBefore,
+      stampsAfter
+    );
 
     return NextResponse.json({
       success: true,
-      stamps: 0,
-      message: "Reward redeemed successfully. Stamp card reset.",
+      stamps: stampsAfter,
+      reward: stampsAfter >= 6,
+      message:
+        stampsAfter >= 6
+          ? "Reward redeemed successfully. Another reward is available!"
+          : "Reward redeemed successfully. Remaining stamps preserved.",
     });
   } catch (error) {
     console.error("Redemption API error:", error);
