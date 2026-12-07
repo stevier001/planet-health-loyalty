@@ -526,6 +526,9 @@ export async function POST(request: NextRequest) {
     if (adjustment === "add" && ![3, 6].includes(amount)) {
       return jsonError("Owner additions must be either 3 or 6 stamps.");
     }
+    if (adjustment === "deduct" && ![3, 6].includes(amount)) {
+  return jsonError("Owner deductions must be either 3 or 6 stamps.");
+    }
 
     const accessToken = await getShopifyAccessToken();
 
