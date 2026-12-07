@@ -210,18 +210,26 @@ export default function OwnersDashboard() {
 
   // Update the customer stamp balance immediately after an owner adjustment.
   function updateCustomerStamps(
-    customerId: string,
-    stamps: number
-  ) {
-    setData((current) => ({
-      ...current,
-      customers: current.customers.map((customer) =>
-        customer.id === customerId
-          ? { ...customer, stamps }
-          : customer
-      ),
-    }));
-  }
+  customerId: string,
+  available: number,
+  allowance?: number,
+  used?: number
+) {
+  setData((current) => ({
+    ...current,
+    customers: current.customers.map((customer) =>
+      customer.id === customerId
+        ? {
+            ...customer,
+            stamps: available,
+            available,
+            ...(allowance !== undefined ? { allowance } : {}),
+            ...(used !== undefined ? { used } : {}),
+          }
+        : customer
+    ),
+  }));
+}
 
   async function logout() {
     if (logoutStartedRef.current) return;
