@@ -23,9 +23,15 @@ type Dashboard = {
     dateOfBirth: string | null;
   };
   loyalty?: {
+    allowance: number | null;
+    used: number | null;
+    available: number | null;
+    needsMigration: boolean;
+    cardStamps: number;
     stamps: number;
     target: number;
     rewardUnlocked: boolean;
+    legacyStamps: number | null;
     rewards?: LoyaltyReward[];
   };
   wallet?: {
@@ -145,19 +151,25 @@ export default function MyPlanetPage() {
   const loyalty = data.loyalty!;
   const wallet = data.wallet!;
 
-  // LOYALTY PROGRESS
-  // Shopify's loyalty.stamps value is the source of truth.
+  // STAMP ALLOWANCE
+  // This is separate from the six-stamp reward card.
 
-  const target = Math.max(1, loyalty.target || 6);
-  const stamps = Math.max(0, Math.floor(loyalty.stamps || 0));
+  const allowance = loyalty.allowance;
+  const used = loyalty.used;
+  const available = loyalty.available;
+  const needsMigration = loyalty.needsMigration;
+
+  // SIX-STAMP REWARD CARD
+  // This uses loyalty.cardStamps, never the allowance balance.
+
+  const target = 6;
+  const stamps = Math.max(
+    0,
+    Math.floor(loyalty.cardStamps || 0)
+  );
 
   const availableRewards = Math.floor(stamps / target);
-
-  const stampsTowardNextReward =
-    stamps === 0
-      ? 0
-      : ((stamps - 1) % target) + 1;
-
+  const stampsTowardNextReward = stamps % target;
   const stampsRemaining = target - stampsTowardNextReward;
 
   const activeRewards = (loyalty.rewards || [])
@@ -202,7 +214,55 @@ export default function MyPlanetPage() {
 
       {error && <p style={styles.error}>{error}</p>}
 
-      {/* LOYALTY CARD */}
+      {/* STAMP ALLOWANCE */}
+
+      <section style={styles.allowanceCard}>
+        <p style={styles.eyebrow}>YOUR STAMP ALLOWANCE</p>
+
+        <h2 style={styles.allowanceTitle}>
+          Your stamps. Your balance.
+        </h2>
+
+        {needsMigration ? (
+          <div style={styles.migrationNotice}>
+            <strong>Your loyalty balance is being updated.</strong>
+            <p>
+              Your stamp allowance will appear here once your
+              membership records have been updated. Your existing
+              rewards remain separate.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div style={styles.allowanceGrid}>
+              <div style={styles.allowanceTile}>
+                <strong>{allowance}</strong>
+                <span>ALLOWANCE</span>
+              </div>
+
+              <div style={styles.allowanceTile}>
+                <strong>{used}</strong>
+                <span>USED</span>
+              </div>
+
+              <div style={styles.allowanceTile}>
+                <strong>{available}</strong>
+                <span>AVAILABLE</span>
+              </div>
+            </div>
+
+            <p style={styles.allowanceNote}>
+              {available === 0
+                ? "You've used your full stamp allowance."
+                : `${available} ${
+                    available === 1 ? "stamp is" : "stamps are"
+                  } available in your allowance.`}
+            </p>
+          </>
+        )}
+      </section>
+
+      {/* SIX-STAMP REWARD CARD */}
 
       <section style={styles.card}>
         <div style={styles.cardTop}>
@@ -216,41 +276,36 @@ export default function MyPlanetPage() {
           </div>
 
           <span style={styles.stampCount}>
-            {stamps} STAMPS
+            {stamps} / 6 STAMPS
           </span>
         </div>
 
         <div style={styles.stamps}>
-  {Array.from({ length: Math.max(target, stamps) }).map((_, index) => (
-    <div
-      key={index}
-      style={{
-        ...styles.stamp,
-        ...(index < stamps
-          ? styles.stampFilled
-          : {}),
-      }}
-    >
-      {index < stamps ? "✓" : index + 1}
-    </div>
-  ))}
-</div>
+          {Array.from({ length: target }).map((_, index) => (
+            <div
+              key={index}
+              style={{
+                ...styles.stamp,
+                ...(index < stamps ? styles.stampFilled : {}),
+              }}
+            >
+              {index < stamps ? "✓" : index + 1}
+            </div>
+          ))}
+        </div>
 
         <p style={styles.cardNote}>
           {availableRewards > 0 ? (
             <>
               {availableRewards}{" "}
               {availableRewards === 1 ? "reward" : "rewards"}{" "}
-              available.{" "}
-              {stampsTowardNextReward < target
-                ? `${stampsTowardNextReward} of ${target} stamps collected towards your next reward.`
-                : "Your next reward starts with your next stamp."}
+              available.
             </>
           ) : (
             <>
               {stampsRemaining} more{" "}
               {stampsRemaining === 1 ? "stamp" : "stamps"}{" "}
-              until your first reward.
+              until your next reward.
             </>
           )}
         </p>
@@ -282,10 +337,7 @@ export default function MyPlanetPage() {
         ) : (
           <div style={styles.rewardList}>
             {activeRewards.map((reward) => {
-              // Each configured reward is earned after another
-              // complete six-stamp cycle.
               const rewardThreshold = reward.stampNumber * target;
-
               const previousThreshold =
                 (reward.stampNumber - 1) * target;
 
@@ -480,6 +532,48 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: "20px",
     padding: "32px 24px",
   },
+  allowanceCard: {
+    background: "#111111",
+    color: "#FFFFFF",
+    borderRadius: "20px",
+    padding: "24px",
+    marginBottom: "16px",
+  },
+  allowanceTitle: {
+    fontSize: "22px",
+    fontWeight: 900,
+    margin: "8px 0 18px",
+    letterSpacing: "-0.5px",
+  },
+  allowanceGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: "9px",
+    margin: "18px 0",
+  },
+  allowanceTile: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "7px",
+    padding: "13px 8px",
+    borderRadius: "12px",
+    background: "#242424",
+    textAlign: "center",
+  },
+  allowanceNote: {
+    fontSize: "12px",
+    color: "#D0D0D0",
+    margin: "12px 0 0",
+  },
+  migrationNotice: {
+    background: "#292929",
+    border: "1px solid #68604A",
+    borderRadius: "12px",
+    padding: "15px",
+    fontSize: "13px",
+    lineHeight: 1.6,
+    color: "#F4E6C4",
+  },
   card: {
     background: "#FFFFFF",
     borderRadius: "20px",
@@ -493,15 +587,16 @@ const styles: Record<string, React.CSSProperties> = {
     gap: "10px",
   },
   stampCount: {
-    fontSize: "20px",
+    fontSize: "16px",
     fontWeight: 900,
+    whiteSpace: "nowrap",
   },
   stamps: {
-  display: "grid",
-  gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-  gap: "8px",
-  margin: "24px 0 15px",
-},
+    display: "grid",
+    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+    gap: "8px",
+    margin: "24px 0 15px",
+  },
   stamp: {
     aspectRatio: "1",
     border: "2px dashed #CFC7BE",
