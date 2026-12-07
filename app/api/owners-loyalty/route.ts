@@ -370,9 +370,9 @@ export async function PATCH(request: NextRequest) {
  *   reason?
  * }
  *
- * Bulk campaign:
+ * Bulk adjustment:
  * {
- *   action: "bulk_add",
+ *   action: "bulk_add" | "bulk_deduct",
  *   customerIds: [...],
  *   amount,
  *   reason?
@@ -390,7 +390,6 @@ export async function POST(request: NextRequest) {
     const reason =
       typeof body.reason === "string" ? body.reason.trim() : "";
 
-    // Enforce the 3-or-6 rule for every owner stamp adjustment.
     if (!validAmount(amount)) {
       return jsonError("Amount must be either 3 or 6 stamps.");
     }
@@ -399,8 +398,14 @@ export async function POST(request: NextRequest) {
       return jsonError("Reason must be 500 characters or fewer");
     }
 
-    // BULK STAMP CAMPAIGN
-    if (body.action === "bulk_add") {
+    // BULK ADD OR DEDUCT
+    if (
+      body.action === "bulk_add" ||
+      body.action === "bulk_deduct"
+    ) {
+      const adjustment: Adjustment =
+        body.action === "bulk_add" ? "add" : "deduct";
+
       const customerIds = body.customerIds;
 
       if (
@@ -433,7 +438,7 @@ export async function POST(request: NextRequest) {
         auditLogged?: boolean;
       }> = [];
 
-      // Process sequentially to avoid flooding Shopify.
+      // Process customers sequentially to avoid flooding Shopify.
       for (const customerId of uniqueIds) {
         try {
           const previousStamps = await getCustomerStamps(
@@ -441,10 +446,19 @@ export async function POST(request: NextRequest) {
             accessToken
           );
 
-          const newStamps = previousStamps + amount;
+          const newStamps =
+            adjustment === "add"
+              ? previousStamps + amount
+              : previousStamps - amount;
+
+          if (newStamps < 0) {
+            throw new Error(
+              `Customer only has ${previousStamps} stamps.`
+            );
+          }
 
           if (!Number.isSafeInteger(newStamps)) {
-            throw new Error("Resulting stamp balance is too large");
+            throw new Error("Resulting stamp balance is invalid.");
           }
 
           await saveCustomerStamps(
@@ -455,12 +469,14 @@ export async function POST(request: NextRequest) {
 
           const auditLogged = await recordActivity(
             customerId,
-            "stamp_added_by_owner",
+            adjustment === "add"
+              ? "stamp_added_by_owner"
+              : "stamp_deducted_by_owner",
             {
               source: "owners_bulk_campaign",
               campaign_id: campaignId,
               campaign_at: campaignAt,
-              adjustment: "add",
+              adjustment,
               amount,
               previous_stamps: previousStamps,
               new_stamps: newStamps,
@@ -487,12 +503,16 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const succeeded = results.filter((item) => item.success).length;
+      const succeeded = results.filter(
+        (item) => item.success
+      ).length;
+
       const failed = results.length - succeeded;
 
       return NextResponse.json({
         success: failed === 0,
         campaignId,
+        adjustment,
         amount,
         totalCustomers: results.length,
         succeeded,
@@ -500,8 +520,8 @@ export async function POST(request: NextRequest) {
         results,
         message:
           failed === 0
-            ? `Campaign complete. ${succeeded} customers received ${amount} bonus stamps.`
-            : `Campaign partially completed. ${succeeded} succeeded and ${failed} failed. Check the results before retrying.`,
+            ? `Complete. ${succeeded} customers had ${amount} stamps ${adjustment === "add" ? "added" : "deducted"}.`
+            : `Partially completed. ${succeeded} succeeded and ${failed} failed. Check the results before retrying.`,
       });
     }
 
@@ -530,16 +550,20 @@ export async function POST(request: NextRequest) {
         : currentStamps - amount;
 
     if (!Number.isSafeInteger(newStamps)) {
-      return jsonError("Resulting stamp balance is too large");
+      return jsonError("Resulting stamp balance is invalid");
     }
 
     if (newStamps < 0) {
       return jsonError(
-        "This adjustment would take the customer below zero stamps."
+        `This customer only has ${currentStamps} stamps. The deduction cannot take their balance below zero.`
       );
     }
 
-    await saveCustomerStamps(customerId, newStamps, accessToken);
+    await saveCustomerStamps(
+      customerId,
+      newStamps,
+      accessToken
+    );
 
     const adjustedAt = new Date().toISOString();
 
@@ -566,7 +590,6 @@ export async function POST(request: NextRequest) {
       stamps: newStamps,
       adjustment,
       amount,
-      reward: newStamps >= MAX_REWARD_STAMPS,
       auditLogged,
       message: "Customer stamps updated successfully.",
     });
