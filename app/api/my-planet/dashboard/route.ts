@@ -22,6 +22,20 @@ function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
+function parseNonNegativeInteger(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    return null;
+  }
+
+  return parsed;
+}
+
 async function getCustomerGid(
   request: NextRequest
 ): Promise<string | null> {
@@ -132,7 +146,7 @@ export async function GET(request: NextRequest) {
       Authorization: `Bearer ${serviceKey}`,
     };
 
-    // 2. Retrieve customer details, loyalty stamps and date of birth.
+    // 2. Retrieve customer details and separate loyalty metafields.
 
     const accessToken = await getShopifyAccessToken();
 
@@ -142,10 +156,39 @@ export async function GET(request: NextRequest) {
           firstName
           lastName
           email
-          loyaltyStamps: metafield(namespace: "loyalty", key: "stamps") {
+
+          loyaltyAllowance: metafield(
+            namespace: "loyalty"
+            key: "allowance"
+          ) {
             value
           }
-          dateOfBirth: metafield(namespace: "custom", key: "date_of_birth") {
+
+          loyaltyUsed: metafield(
+            namespace: "loyalty"
+            key: "used"
+          ) {
+            value
+          }
+
+          loyaltyStamps: metafield(
+            namespace: "loyalty"
+            key: "stamps"
+          ) {
+            value
+          }
+
+          loyaltyCardStamps: metafield(
+            namespace: "loyalty"
+            key: "card_stamps"
+          ) {
+            value
+          }
+
+          dateOfBirth: metafield(
+            namespace: "custom"
+            key: "date_of_birth"
+          ) {
             value
           }
         }
@@ -193,17 +236,53 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Read the actual Shopify stamp balance without capping it at six.
+    // 3. Calculate the allowance balance.
+    // Never guess or migrate existing customer balances here.
 
-    const parsedStamps = Number(
-      customer.loyaltyStamps?.value ?? 0
+    const allowance = parseNonNegativeInteger(
+      customer.loyaltyAllowance?.value
     );
 
-    const stamps = Number.isFinite(parsedStamps)
-      ? Math.max(0, Math.floor(parsedStamps))
-      : 0;
+    const used = parseNonNegativeInteger(
+      customer.loyaltyUsed?.value
+    );
 
-    // 3. Retrieve the six rewards configured by the owner.
+    const validAllowance =
+      allowance !== null &&
+      [6, 9, 12].includes(allowance);
+
+    const validUsed =
+      used !== null &&
+      allowance !== null &&
+      used <= allowance;
+
+    const needsMigration = !validAllowance || !validUsed;
+
+    const available = needsMigration
+      ? null
+      : allowance! - used!;
+
+    // 4. Read the separate six-stamp reward card.
+
+    const parsedCardStamps = parseNonNegativeInteger(
+      customer.loyaltyCardStamps?.value
+    );
+
+    const cardStamps = parsedCardStamps ?? 0;
+
+    // Keep the old stamps property temporarily compatible with
+    // existing customer-facing components.
+    // New components should use cardStamps instead.
+
+    const stamps = cardStamps;
+
+    // Retain the legacy value for migration diagnostics only.
+
+    const legacyStamps = parseNonNegativeInteger(
+      customer.loyaltyStamps?.value
+    );
+
+    // 5. Retrieve the six rewards configured by the owner.
 
     const rewardsResponse = await fetch(
       `${baseUrl}/rest/v1/loyalty_rewards?select=stamp_number,reward_name,reward_description,is_active&order=stamp_number.asc`,
@@ -237,7 +316,7 @@ export async function GET(request: NextRequest) {
         }))
       : [];
 
-    // 4. Retrieve the existing wallet account.
+    // 6. Retrieve the existing wallet account.
 
     const accountResponse = await fetch(
       `${baseUrl}/rest/v1/wallet_accounts?customer_id=eq.${encodeURIComponent(customerGid)}&select=balance_pence,currency`,
@@ -258,7 +337,7 @@ export async function GET(request: NextRequest) {
       currency: "GBP",
     };
 
-    // 5. Retrieve the customer's recent wallet transactions.
+    // 7. Retrieve the customer's recent wallet transactions.
 
     const transactionsResponse = await fetch(
       `${baseUrl}/rest/v1/wallet_transactions?customer_id=eq.${encodeURIComponent(customerGid)}&select=id,transaction_type,amount_pence,balance_after_pence,description,reference,created_at&order=created_at.desc&limit=50`,
@@ -274,24 +353,35 @@ export async function GET(request: NextRequest) {
 
     const transactions = await transactionsResponse.json();
 
-    // 6. Return the customer's dashboard information.
+    // 8. Return the customer's dashboard information.
 
     return NextResponse.json(
       {
         success: true,
         authenticated: true,
+
         customer: {
           firstName: customer.firstName || "",
           lastName: customer.lastName || "",
           email: customer.email || "",
           dateOfBirth: customer.dateOfBirth?.value || null,
         },
+
         loyalty: {
+          allowance,
+          used,
+          available,
+          needsMigration,
+
+          cardStamps,
           stamps,
           target: 6,
-          rewardUnlocked: stamps >= 6,
+          rewardUnlocked: cardStamps >= 6,
+
+          legacyStamps,
           rewards,
         },
+
         wallet: {
           balancePence: Number(account.balance_pence) || 0,
           currency: account.currency || "GBP",
