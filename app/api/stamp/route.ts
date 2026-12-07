@@ -25,9 +25,24 @@ function getDatabaseSettings() {
   };
 }
 
+function parseStamps(value: unknown): number {
+  if (value === null || value === undefined || value === "") {
+    return 0;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error("Customer has an invalid stamp balance");
+  }
+
+  return parsed;
+}
+
 async function recordActivity(
   customerId: string,
   stamps: number,
+  cardStamps: number,
   eventTypes: string[],
   staffId: number,
   location: string
@@ -40,12 +55,12 @@ async function recordActivity(
     Authorization: `Bearer ${key}`,
   };
 
-  // Preserve the existing loyalty_activity records.
   const loyaltyRows = eventTypes.map((eventType) => ({
     customer_id: customerId,
     event_type: eventType,
     metadata: {
       stamps,
+      card_stamps: cardStamps,
       source: "staff_portal",
       staff_id: staffId,
       location,
@@ -73,7 +88,6 @@ async function recordActivity(
     console.error("Supabase loyalty activity logging error:", error);
   }
 
-  // Also record the actions in the combined staff audit history.
   const staffRows = eventTypes.map((eventType) => ({
     staff_id: staffId,
     customer_id: customerId,
@@ -85,6 +99,7 @@ async function recordActivity(
     source_event_id: `loyalty:${randomUUID()}`,
     details: {
       stamps,
+      card_stamps: cardStamps,
       event_type: eventType,
       source: "staff_portal",
     },
@@ -148,14 +163,9 @@ export async function POST(request: NextRequest) {
     // 3. Retrieve the staff member's assigned location.
     const { baseUrl, key } = getDatabaseSettings();
 
-    const staffUrl = new URL(
-      `${baseUrl}/rest/v1/staff_accounts`
-    );
+    const staffUrl = new URL(`${baseUrl}/rest/v1/staff_accounts`);
 
-    staffUrl.searchParams.set(
-      "select",
-      "staff_id,is_active,location"
-    );
+    staffUrl.searchParams.set("select", "staff_id,is_active,location");
     staffUrl.searchParams.set("staff_id", `eq.${staffId}`);
     staffUrl.searchParams.set("limit", "1");
 
@@ -231,7 +241,7 @@ export async function POST(request: NextRequest) {
       "X-Shopify-Access-Token": tokenData.access_token,
     };
 
-    // 5. Retrieve the customer's current stamp count.
+    // 5. Retrieve the numerical balance and card progress separately.
     const customerResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -240,7 +250,12 @@ export async function POST(request: NextRequest) {
           query GetCustomerStamps($id: ID!) {
             customer(id: $id) {
               id
-              metafield(namespace: "loyalty", key: "stamps") {
+              metafields(identifiers: [
+                { namespace: "loyalty", key: "stamps" }
+                { namespace: "loyalty", key: "card_stamps" }
+              ]) {
+                namespace
+                key
                 value
               }
             }
@@ -258,26 +273,53 @@ export async function POST(request: NextRequest) {
       customerData.errors ||
       !customerData.data?.customer
     ) {
+      console.error("Shopify customer lookup failed:", customerData);
       throw new Error("Unable to retrieve customer");
     }
 
-    const currentStamps = Math.max(
-      0,
-      Number(customerData.data.customer.metafield?.value || 0) || 0
+    const metafields = customerData.data.customer.metafields || [];
+
+    const balanceMetafield = metafields.find(
+      (item: { key: string }) => item.key === "stamps"
     );
 
-    // 6. Add one stamp. There is no longer a six-stamp ceiling.
-    const newStamps = currentStamps + 1;
+    const cardMetafield = metafields.find(
+      (item: { key: string }) => item.key === "card_stamps"
+    );
 
-    // 7. Save the new stamp to Shopify.
+    const currentStamps = parseStamps(balanceMetafield?.value);
+
+    // Existing customers are initialised from their current balance.
+    // Once created, card_stamps is maintained independently.
+    const currentCardStamps =
+      cardMetafield?.value === null ||
+      cardMetafield?.value === undefined ||
+      cardMetafield?.value === ""
+        ? currentStamps
+        : parseStamps(cardMetafield.value);
+
+    // 6. Award one staff stamp to both values.
+    const newStamps = currentStamps + 1;
+    const newCardStamps = currentCardStamps + 1;
+
+    if (
+      !Number.isSafeInteger(newStamps) ||
+      !Number.isSafeInteger(newCardStamps)
+    ) {
+      throw new Error("Resulting stamp balance is too large");
+    }
+
+    // 7. Save both values to Shopify.
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
       body: JSON.stringify({
         query: `
-          mutation SaveCustomerStamp($metafields: [MetafieldsSetInput!]!) {
+          mutation SaveCustomerStamps($metafields: [MetafieldsSetInput!]!) {
             metafieldsSet(metafields: $metafields) {
               metafields {
+                namespace
+                key
                 value
               }
               userErrors {
@@ -296,6 +338,13 @@ export async function POST(request: NextRequest) {
               type: "number_integer",
               value: String(newStamps),
             },
+            {
+              ownerId: customerId,
+              namespace: "loyalty",
+              key: "card_stamps",
+              type: "number_integer",
+              value: String(newCardStamps),
+            },
           ],
         },
       }),
@@ -309,23 +358,29 @@ export async function POST(request: NextRequest) {
       saveData.errors ||
       saveData.data?.metafieldsSet?.userErrors?.length
     ) {
-      throw new Error("Unable to save customer stamp");
+      console.error(
+        "Shopify stamp save failed:",
+        saveData.errors ||
+          saveData.data?.metafieldsSet?.userErrors ||
+          saveData
+      );
+      throw new Error("Unable to save customer stamps");
     }
 
     // 8. Record the successful stamp and any newly unlocked reward.
     const events = ["stamp_awarded"];
 
-    const previousRewardThreshold = Math.floor(currentStamps / 6);
-    const newRewardThreshold = Math.floor(newStamps / 6);
+    const previousRewardThreshold = Math.floor(currentCardStamps / 6);
+    const newRewardThreshold = Math.floor(newCardStamps / 6);
 
     if (newRewardThreshold > previousRewardThreshold) {
       events.push("reward_unlocked");
     }
 
-    // Audit logging is best-effort: Shopify has already saved the stamp.
     const auditLogged = await recordActivity(
       customerId,
       newStamps,
+      newCardStamps,
       events,
       staffId,
       staffLocation
@@ -336,7 +391,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       stamps: newStamps,
-      reward: newStamps >= 6,
+      cardStamps: newCardStamps,
+      reward: newCardStamps >= 6,
       auditLogged,
       message: rewardUnlocked
         ? "Reward unlocked!"
