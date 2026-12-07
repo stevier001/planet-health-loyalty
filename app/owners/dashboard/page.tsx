@@ -208,28 +208,28 @@ export default function OwnersDashboard() {
     }));
   }
 
-  // Update the customer stamp balance immediately after an owner adjustment.
+  // Update the customer allowance immediately after an owner adjustment.
   function updateCustomerStamps(
-  customerId: string,
-  available: number,
-  allowance?: number,
-  used?: number
-) {
-  setData((current) => ({
-    ...current,
-    customers: current.customers.map((customer) =>
-      customer.id === customerId
-        ? {
-            ...customer,
-            stamps: available,
-            available,
-            ...(allowance !== undefined ? { allowance } : {}),
-            ...(used !== undefined ? { used } : {}),
-          }
-        : customer
-    ),
-  }));
-}
+    customerId: string,
+    available: number,
+    allowance?: number,
+    used?: number
+  ) {
+    setData((current) => ({
+      ...current,
+      customers: current.customers.map((customer) =>
+        customer.id === customerId
+          ? {
+              ...customer,
+              stamps: available,
+              available,
+              ...(allowance !== undefined ? { allowance } : {}),
+              ...(used !== undefined ? { used } : {}),
+            }
+          : customer
+      ),
+    }));
+  }
 
   async function logout() {
     if (logoutStartedRef.current) return;
@@ -387,39 +387,39 @@ export default function OwnersDashboard() {
   const totalCustomers = data.totalLoyaltyMembers;
 
   const totalAllowance = loyaltyCustomers.reduce(
-  (total, customer) =>
-    total + (typeof customer.allowance === "number" ? customer.allowance : 0),
-  0
-);
+    (total, customer) =>
+      total + (typeof customer.allowance === "number" ? customer.allowance : 0),
+    0
+  );
 
-const totalUsed = loyaltyCustomers.reduce(
-  (total, customer) =>
-    total + (typeof customer.used === "number" ? customer.used : 0),
-  0
-);
+  const totalUsed = loyaltyCustomers.reduce(
+    (total, customer) =>
+      total + (typeof customer.used === "number" ? customer.used : 0),
+    0
+  );
 
-const totalAvailable = loyaltyCustomers.reduce(
-  (total, customer) =>
-    total + (typeof customer.available === "number" ? customer.available : 0),
-  0
-);
+  const totalAvailable = loyaltyCustomers.reduce(
+    (total, customer) =>
+      total + (typeof customer.available === "number" ? customer.available : 0),
+    0
+  );
 
-const totalCardStamps = loyaltyCustomers.reduce(
-  (total, customer) =>
-    total + (typeof customer.cardStamps === "number" ? customer.cardStamps : 0),
-  0
-);
+  const totalCardStamps = loyaltyCustomers.reduce(
+    (total, customer) =>
+      total + (typeof customer.cardStamps === "number" ? customer.cardStamps : 0),
+    0
+  );
 
-const rewardsUnlocked = loyaltyCustomers.filter(
-  (customer) =>
-    typeof customer.cardStamps === "number" &&
-    customer.cardStamps >= 6
-).length;
+  const rewardsUnlocked = loyaltyCustomers.filter(
+    (customer) =>
+      typeof customer.cardStamps === "number" &&
+      customer.cardStamps >= 6
+  ).length;
 
-const customersNeedingMigration = loyaltyCustomers.filter(
-  (customer) =>
-    customer.needsMigration || customer.cardStampsNeedsMigration
-).length;
+  const customersNeedingMigration = loyaltyCustomers.filter(
+    (customer) =>
+      customer.needsMigration || customer.cardStampsNeedsMigration
+  ).length;
 
   const recentStamps = data.activity.filter(
     (item) => item.event_type === "stamp_awarded"
@@ -546,25 +546,26 @@ const customersNeedingMigration = loyaltyCustomers.filter(
               <StatCard
                 label="LOYALTY CUSTOMERS"
                 value={totalCustomers}
-                <StatCard
-                label="TOTAL STAMP ALLOWANCE"
-                value={totalAllowance}
-                />
-
-                <StatCard
-                label="ALLOWANCE STAMPS USED"
-                value={totalUsed}
-                />
-
-                <StatCard
-                label="ALLOWANCE STAMPS AVAILABLE"
-                value={totalAvailable}
-                />
               />
 
               <StatCard
-              label="REWARD CARD STAMPS"
-              value={totalCardStamps}
+                label="TOTAL STAMP ALLOWANCE"
+                value={totalAllowance}
+              />
+
+              <StatCard
+                label="ALLOWANCE STAMPS USED"
+                value={totalUsed}
+              />
+
+              <StatCard
+                label="ALLOWANCE STAMPS AVAILABLE"
+                value={totalAvailable}
+              />
+
+              <StatCard
+                label="REWARD CARD STAMPS"
+                value={totalCardStamps}
               />
 
               <StatCard
@@ -580,6 +581,11 @@ const customersNeedingMigration = loyaltyCustomers.filter(
               <StatCard
                 label="REWARDS UNLOCKED"
                 value={rewardsUnlocked}
+              />
+
+              <StatCard
+                label="CUSTOMERS NEEDING MIGRATION"
+                value={customersNeedingMigration}
               />
 
               <StatCard
@@ -702,10 +708,10 @@ const customersNeedingMigration = loyaltyCustomers.filter(
 
             {/* BIRTHDAY MANAGEMENT */}
             <BirthdayManagement
-            customers={loyaltyCustomers}
-            onUpdated={updateCustomerBirthday}
+              customers={loyaltyCustomers}
+              onUpdated={updateCustomerBirthday}
             />
-            
+
             {/* CUSTOMER STAMP MANAGEMENT */}
             <CustomerStampManagement
               customers={loyaltyCustomers}
@@ -714,8 +720,8 @@ const customersNeedingMigration = loyaltyCustomers.filter(
 
             {/* LOYALTY & REWARDS MANAGEMENT */}
             <div style={{ marginTop: "24px" }}>
-           <LoyaltyRewardsManagement />
-           </div>
+              <LoyaltyRewardsManagement />
+            </div>
 
             {/* STAFF MANAGEMENT */}
             <StaffManagement />
@@ -744,7 +750,10 @@ const customersNeedingMigration = loyaltyCustomers.filter(
                     <tr>
                       <th style={styles.th}>CUSTOMER</th>
                       <th style={styles.th}>EMAIL</th>
-                      <th style={styles.th}>STAMPS</th>
+                      <th style={styles.th}>ALLOWANCE</th>
+                      <th style={styles.th}>USED</th>
+                      <th style={styles.th}>AVAILABLE</th>
+                      <th style={styles.th}>REWARD CARD</th>
                       <th style={styles.th}>STATUS</th>
                     </tr>
                   </thead>
@@ -761,20 +770,48 @@ const customersNeedingMigration = loyaltyCustomers.filter(
                         </td>
 
                         <td style={styles.td}>
-                          {customer.stamps} / 6
+                          {typeof customer.allowance === "number"
+                            ? customer.allowance
+                            : "—"}
+                        </td>
+
+                        <td style={styles.td}>
+                          {typeof customer.used === "number"
+                            ? customer.used
+                            : "—"}
+                        </td>
+
+                        <td style={styles.td}>
+                          {typeof customer.available === "number"
+                            ? customer.available
+                            : "—"}
+                        </td>
+
+                        <td style={styles.td}>
+                          {typeof customer.cardStamps === "number"
+                            ? `${customer.cardStamps} / 6`
+                            : "—"}
                         </td>
 
                         <td style={styles.td}>
                           <span
                             style={
-                              customer.stamps >= 6
-                                ? styles.reward
-                                : styles.active
+                              customer.needsMigration ||
+                              customer.cardStampsNeedsMigration
+                                ? styles.scanned
+                                : customer.cardStamps !== null &&
+                                    customer.cardStamps >= 6
+                                  ? styles.reward
+                                  : styles.active
                             }
                           >
-                            {customer.stamps >= 6
-                              ? "REWARD UNLOCKED"
-                              : "ACTIVE"}
+                            {customer.needsMigration ||
+                            customer.cardStampsNeedsMigration
+                              ? "NEEDS MIGRATION"
+                              : customer.cardStamps !== null &&
+                                  customer.cardStamps >= 6
+                                ? "REWARD UNLOCKED"
+                                : "ACTIVE"}
                           </span>
                         </td>
                       </tr>
@@ -782,7 +819,7 @@ const customersNeedingMigration = loyaltyCustomers.filter(
 
                     {loyaltyCustomers.length === 0 && (
                       <tr>
-                        <td style={styles.empty} colSpan={4}>
+                        <td style={styles.empty} colSpan={7}>
                           No loyalty customers found yet.
                         </td>
                       </tr>
@@ -1199,13 +1236,13 @@ const styles: Record<string, React.CSSProperties> = {
     gap: "15px",
   },
   chartCard: {
-  border: "1px solid #ddd",
-  borderRadius: "10px",
-  padding: "16px",
-  minWidth: 0,
-  background: "#fff",
-  marginTop: "24px",
-},
+    border: "1px solid #ddd",
+    borderRadius: "10px",
+    padding: "16px",
+    minWidth: 0,
+    background: "#fff",
+    marginTop: "24px",
+  },
   chartHeading: {
     display: "flex",
     justifyContent: "space-between",
