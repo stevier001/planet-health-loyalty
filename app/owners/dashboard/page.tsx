@@ -16,6 +16,13 @@ type Customer = {
   name: string;
   email: string;
   stamps: number;
+  allowance: number | null;
+  used: number | null;
+  available: number | null;
+  cardStamps: number | null;
+  needsMigration: boolean;
+  cardStampsNeedsMigration: boolean;
+  legacyStamps: number | null;
   loyaltyMember: boolean;
   dateOfBirth: string | null;
 };
