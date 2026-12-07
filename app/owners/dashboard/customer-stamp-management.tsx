@@ -8,31 +8,74 @@ type Customer = {
   id: string;
   name: string;
   email: string;
-  stamps: number;
+  stamps?: number;
+  allowance?: number | null;
+  used?: number | null;
+  available?: number | null;
+  needsMigration?: boolean;
+  legacyStamps?: number | null;
+  cardStamps?: number | null;
+  cardStampsNeedsMigration?: boolean;
   loyaltyMember: boolean;
   dateOfBirth: string | null;
 };
 
-type Adjustment = "add" | "deduct";
 type Target = "individual" | "bulk";
 
 type Props = {
   customers: Customer[];
-  onUpdated: (customerId: string, stamps: number) => void;
+  onUpdated: (
+    customerId: string,
+    available: number,
+    allowance?: number,
+    used?: number
+  ) => void;
 };
 
 type ResultSummary = {
   succeeded: number;
   failed: number;
   total: number;
+  skipped?: number;
 };
+
+type LoyaltyValues = {
+  allowance: number;
+  used: number;
+  available: number;
+};
+
+const ALLOWED_ALLOWANCES = [6, 9, 12];
+
+function getLoyaltyValues(customer: Customer): LoyaltyValues | null {
+  const allowance = customer.allowance;
+  const used = customer.used;
+  const available = customer.available;
+
+  if (
+    customer.needsMigration === true ||
+    !ALLOWED_ALLOWANCES.includes(Number(allowance)) ||
+    !Number.isSafeInteger(used) ||
+    Number(used) < 0 ||
+    Number(used) > Number(allowance) ||
+    !Number.isSafeInteger(available) ||
+    Number(available) !== Number(allowance) - Number(used)
+  ) {
+    return null;
+  }
+
+  return {
+    allowance: Number(allowance),
+    used: Number(used),
+    available: Number(available),
+  };
+}
 
 export default function CustomerStampManagement({
   customers,
   onUpdated,
 }: Props) {
   const [target, setTarget] = useState<Target>("individual");
-  const [adjustment, setAdjustment] = useState<Adjustment>("add");
   const [amount, setAmount] = useState("6");
   const [search, setSearch] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
@@ -46,6 +89,16 @@ export default function CustomerStampManagement({
   const loyaltyMembers = useMemo(
     () => customers.filter((customer) => customer.loyaltyMember),
     [customers]
+  );
+
+  const eligibleMembers = useMemo(
+    () => loyaltyMembers.filter((customer) => getLoyaltyValues(customer)),
+    [loyaltyMembers]
+  );
+
+  const migrationMembers = useMemo(
+    () => loyaltyMembers.filter((customer) => !getLoyaltyValues(customer)),
+    [loyaltyMembers]
   );
 
   const matchingCustomers = useMemo(() => {
@@ -65,8 +118,15 @@ export default function CustomerStampManagement({
     (customer) => customer.id === selectedCustomerId
   );
 
+  const selectedValues = selectedCustomer
+    ? getLoyaltyValues(selectedCustomer)
+    : null;
+
+  const selectedNeedsMigration =
+    Boolean(selectedCustomer) && !selectedValues;
+
   const stampAmount = Number(amount);
-  const validAmount = [6, 9, 12].includes(stampAmount);
+  const validAmount = ALLOWED_ALLOWANCES.includes(stampAmount);
   const isBulk = target === "bulk";
 
   function clearFeedback() {
@@ -76,7 +136,7 @@ export default function CustomerStampManagement({
     setSummary(null);
   }
 
-  async function readResponse(response: Response) {
+  async function readResponse(response: Response): Promise<any> {
     const result = await response.json().catch(() => null);
 
     if (!result || typeof result !== "object") {
@@ -86,16 +146,39 @@ export default function CustomerStampManagement({
     return result;
   }
 
+  function updateCustomerFromResult(
+    customerId: string,
+    values: any
+  ): boolean {
+    const allowance = Number(values?.allowance);
+    const used = Number(values?.used);
+    const available = Number(values?.available);
+
+    if (
+      !ALLOWED_ALLOWANCES.includes(allowance) ||
+      !Number.isSafeInteger(used) ||
+      used < 0 ||
+      used > allowance ||
+      !Number.isSafeInteger(available) ||
+      available !== allowance - used
+    ) {
+      return false;
+    }
+
+    onUpdated(customerId, available, allowance, used);
+    return true;
+  }
+
   async function applyAdjustment() {
     clearFeedback();
 
     if (!validAmount) {
-      setError("Please choose 6, 9 or 12 stamps.");
+      setError("Please choose a total allowance of 6, 9 or 12.");
       return;
     }
 
     if (!reason.trim()) {
-      setError("Please enter a reason for this adjustment.");
+      setError("Please enter a reason for this allowance change.");
       return;
     }
 
@@ -104,61 +187,66 @@ export default function CustomerStampManagement({
       return;
     }
 
-    if (isBulk && loyaltyMembers.length === 0) {
-      setError("There are no registered loyalty members to update.");
-      return;
-    }
-
-    if (!isBulk && !selectedCustomer) {
-      setError("Please search for and select a loyalty member.");
-      return;
-    }
-
     if (isBulk) {
-      const action = adjustment === "add" ? "bulk_add" : "bulk_deduct";
+      if (eligibleMembers.length === 0) {
+        setError(
+          "There are no loyalty members with verified allowance data to update."
+        );
+        return;
+      }
 
       const confirmed = window.confirm(
-        `BULK STAMP ADJUSTMENT\n\n` +
-        `Action: ${adjustment.toUpperCase()}\n` +
-        `Amount: ${stampAmount} stamps per customer\n` +
-        `Customers: ${loyaltyMembers.length}\n` +
-        `Reason: ${reason.trim()}\n\n` +
-        (
-          adjustment === "add"
-            ? "This will add stamps to each member's existing balance."
-            : "This will deduct stamps from each member's existing balance. Customers without enough stamps will not be changed."
-        ) +
-        "\n\nAre you sure you want to continue?"
+        `BULK ALLOWANCE UPDATE\n\n` +
+          `New total allowance: ${stampAmount}\n` +
+          `Eligible customers: ${eligibleMembers.length}\n` +
+          `Customers requiring migration: ${migrationMembers.length}\n` +
+          `Reason: ${reason.trim()}\n\n` +
+          `This will set the total allowance for each eligible customer. ` +
+          `Existing used stamps will be preserved. Customers whose used ` +
+          `stamps exceed the new allowance will not be updated.\n\n` +
+          `Customers requiring migration will be excluded.\n\n` +
+          `Are you sure you want to continue?`
       );
 
       if (!confirmed) return;
 
-      await submitBulkAdjustment(action);
+      await submitBulkAdjustment();
       return;
     }
 
-    const currentStamps = selectedCustomer!.stamps;
+    if (!selectedCustomer) {
+      setError("Please search for and select a loyalty member.");
+      return;
+    }
 
-    if (adjustment === "deduct" && currentStamps < stampAmount) {
+    const currentValues = getLoyaltyValues(selectedCustomer);
+
+    if (!currentValues) {
       setError(
-        `This customer currently has ${currentStamps} stamps. They cannot have ${stampAmount} deducted.`
+        "This customer's allowance data needs migration or reconciliation. No changes have been made."
       );
       return;
     }
 
-    const newBalance =
-      adjustment === "add"
-        ? currentStamps + stampAmount
-        : currentStamps - stampAmount;
+    if (currentValues.used > stampAmount) {
+      setError(
+        `This customer has already used ${currentValues.used} stamps. Their allowance cannot be reduced to ${stampAmount}.`
+      );
+      return;
+    }
+
+    const newAvailable = stampAmount - currentValues.used;
 
     const confirmed = window.confirm(
-      `INDIVIDUAL STAMP ADJUSTMENT\n\n` +
-      `Customer: ${selectedCustomer!.name}\n` +
-      `Current balance: ${currentStamps}\n` +
-      `Action: ${adjustment.toUpperCase()} ${stampAmount} stamps\n` +
-      `New balance: ${newBalance}\n` +
-      `Reason: ${reason.trim()}\n\n` +
-      `Confirm this adjustment?`
+      `INDIVIDUAL ALLOWANCE UPDATE\n\n` +
+        `Customer: ${selectedCustomer.name}\n` +
+        `Current allowance: ${currentValues.allowance}\n` +
+        `Stamps used: ${currentValues.used}\n` +
+        `New total allowance: ${stampAmount}\n` +
+        `New available allowance: ${newAvailable}\n` +
+        `Reason: ${reason.trim()}\n\n` +
+        `The used count will be preserved. The six-stamp reward card will not be changed.\n\n` +
+        `Confirm this update?`
     );
 
     if (!confirmed) return;
@@ -179,7 +267,10 @@ export default function CustomerStampManagement({
         },
         body: JSON.stringify({
           customerId: selectedCustomer.id,
-          adjustment,
+
+          // The API treats amount as the new total allowance.
+          // "add" is retained as the existing request-format value.
+          adjustment: "add",
           amount: stampAmount,
           reason: reason.trim(),
         }),
@@ -190,20 +281,23 @@ export default function CustomerStampManagement({
 
       if (!response.ok || result.success !== true) {
         throw new Error(
-          result.message || "Unable to update this customer's stamps."
+          result.message || "Unable to update this customer's allowance."
         );
       }
 
-      const newBalance = Number(result.stamps);
+      const updated = updateCustomerFromResult(
+        selectedCustomer.id,
+        result
+      );
 
-      if (!Number.isSafeInteger(newBalance) || newBalance < 0) {
-        throw new Error("The server returned an invalid stamp balance.");
+      if (!updated) {
+        throw new Error(
+          "The server reported a successful update but returned invalid allowance values. Refresh the dashboard before making another change."
+        );
       }
 
-      onUpdated(selectedCustomer.id, newBalance);
-
       setMessage(
-        `${selectedCustomer.name}'s stamp balance has been updated successfully.`
+        `${selectedCustomer.name}'s allowance has been updated successfully.`
       );
 
       setSummary({
@@ -214,7 +308,7 @@ export default function CustomerStampManagement({
 
       if (result.auditLogged === false) {
         setWarning(
-          "The stamp balance was updated, but the activity history entry could not be saved. Please check Supabase."
+          "The allowance was updated, but the activity history entry could not be saved. Please check Supabase."
         );
       }
 
@@ -230,9 +324,7 @@ export default function CustomerStampManagement({
     }
   }
 
-  async function submitBulkAdjustment(
-    action: "bulk_add" | "bulk_deduct"
-  ) {
+  async function submitBulkAdjustment() {
     setLoading(true);
 
     try {
@@ -242,8 +334,10 @@ export default function CustomerStampManagement({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          action,
-          customerIds: loyaltyMembers.map((customer) => customer.id),
+          // Retain the existing API action format.
+          // The amount is the new total allowance, not an addition.
+          action: "bulk_add",
+          customerIds: eligibleMembers.map((customer) => customer.id),
           amount: stampAmount,
           reason: reason.trim(),
         }),
@@ -252,58 +346,78 @@ export default function CustomerStampManagement({
 
       const result = await readResponse(response);
 
+      let refreshedCount = 0;
+      let invalidResultCount = 0;
+
       if (Array.isArray(result.results)) {
         for (const item of result.results) {
-          const customerId = item.customerId;
-          const newBalance = Number(item.stamps);
-
           if (
-            item.success === true &&
-            typeof customerId === "string" &&
-            Number.isSafeInteger(newBalance) &&
-            newBalance >= 0
+            item?.success === true &&
+            typeof item.customerId === "string"
           ) {
-            onUpdated(customerId, newBalance);
+            const updated = updateCustomerFromResult(
+              item.customerId,
+              item
+            );
+
+            if (updated) {
+              refreshedCount += 1;
+            } else {
+              invalidResultCount += 1;
+            }
           }
         }
       }
 
       if (!response.ok) {
         throw new Error(
-          result.message || "Unable to complete the bulk adjustment."
+          result.message || "Unable to complete the bulk allowance update."
         );
       }
 
       const succeeded = Number(result.succeeded) || 0;
       const failed = Number(result.failed) || 0;
-      const total = Number(result.totalCustomers) || loyaltyMembers.length;
+      const total = Number(result.totalCustomers) || eligibleMembers.length;
 
-      setSummary({ succeeded, failed, total });
+      setSummary({
+        succeeded,
+        failed,
+        total,
+        skipped: migrationMembers.length,
+      });
 
       setMessage(
-        result.message || "Bulk stamp adjustment completed."
+        result.message || "Bulk allowance update completed."
       );
 
       const auditFailures = Array.isArray(result.results)
         ? result.results.filter(
-            (item: { success?: boolean; auditLogged?: boolean }) =>
-              item.success === true && item.auditLogged === false
+            (item: {
+              success?: boolean;
+              auditLogged?: boolean;
+            }) => item.success === true && item.auditLogged === false
           ).length
         : 0;
 
       if (auditFailures > 0) {
         setWarning(
-          `${auditFailures} successful balance updates could not be recorded in the activity history. Please check Supabase.`
+          `${auditFailures} successful allowance updates could not be recorded in the activity history. Please check Supabase.`
+        );
+      }
+
+      if (invalidResultCount > 0) {
+        setWarning(
+          `${invalidResultCount} successful server responses contained invalid allowance values. Refresh the dashboard to retrieve the latest customer data.`
         );
       }
 
       if (failed > 0) {
         setError(
-          `${failed} customers could not be updated. Successful changes have been refreshed. Check the results before repeating this adjustment.`
+          `${failed} customers could not be updated. ${refreshedCount} successful customer records have been refreshed. Check the results before repeating this operation.`
         );
       }
 
-      if (failed === 0 && auditFailures === 0) {
+      if (failed === 0 && auditFailures === 0 && invalidResultCount === 0) {
         setReason("");
       }
     } catch (err) {
@@ -317,6 +431,15 @@ export default function CustomerStampManagement({
     }
   }
 
+  const cannotSubmit =
+    loading ||
+    !validAmount ||
+    !reason.trim() ||
+    reason.trim().length > 500 ||
+    (isBulk
+      ? eligibleMembers.length === 0
+      : !selectedCustomer || !selectedValues);
+
   return (
     <section style={styles.section}>
       <div style={styles.header}>
@@ -324,12 +447,12 @@ export default function CustomerStampManagement({
           <p style={styles.eyebrow}>CUSTOMER ACCOUNT CONTROL</p>
           <h2 style={styles.title}>STAMP MANAGEMENT.</h2>
           <p style={styles.description}>
-            Add or deduct stamps from an individual customer or all
-            registered loyalty members.
+            Set the total stamp allowance for an individual customer or
+            eligible loyalty members. Used stamps are preserved.
           </p>
         </div>
 
-        <div style={styles.headerBadge}>STAMP CONTROL</div>
+        <div style={styles.headerBadge}>ALLOWANCE CONTROL</div>
       </div>
 
       <div style={styles.panel}>
@@ -351,13 +474,16 @@ export default function CustomerStampManagement({
             disabled={loading}
           >
             <option value="individual">Individual customer</option>
-            <option value="bulk">All loyalty members</option>
+            <option value="bulk">Eligible loyalty members</option>
           </select>
         </div>
 
         {!isBulk && (
           <div style={styles.fieldGroup}>
-            <label style={styles.label} htmlFor="stamp-customer-search">
+            <label
+              style={styles.label}
+              htmlFor="stamp-customer-search"
+            >
               SEARCH FOR CUSTOMER
             </label>
 
@@ -382,39 +508,96 @@ export default function CustomerStampManagement({
                     No matching loyalty members found.
                   </p>
                 ) : (
-                  matchingCustomers.slice(0, 8).map((customer) => (
-                    <button
-                      key={customer.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCustomerId(customer.id);
-                        setSearch(`${customer.name} — ${customer.email}`);
-                        clearFeedback();
-                      }}
-                      style={styles.searchResult}
-                      disabled={loading}
-                    >
-                      <span style={styles.resultName}>{customer.name}</span>
-                      <span style={styles.resultEmail}>{customer.email}</span>
-                      <span style={styles.resultBalance}>
-                        {customer.stamps} stamps
-                      </span>
-                    </button>
-                  ))
+                  matchingCustomers.slice(0, 8).map((customer) => {
+                    const values = getLoyaltyValues(customer);
+
+                    return (
+                      <button
+                        key={customer.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCustomerId(customer.id);
+                          setSearch(
+                            `${customer.name} — ${customer.email}`
+                          );
+                          clearFeedback();
+                        }}
+                        style={styles.searchResult}
+                        disabled={loading}
+                      >
+                        <span style={styles.resultName}>
+                          {customer.name}
+                        </span>
+
+                        <span style={styles.resultEmail}>
+                          {customer.email}
+                        </span>
+
+                        <span style={styles.resultBalance}>
+                          {values
+                            ? `${values.available} available / ${values.allowance} allowance`
+                            : "REQUIRES MIGRATION"}
+                        </span>
+                      </button>
+                    );
+                  })
                 )}
               </div>
             )}
 
             {selectedCustomer && (
               <div style={styles.selectedCustomer}>
-                <div>
+                <div style={styles.selectedIdentity}>
                   <strong>{selectedCustomer.name}</strong>
                   <span>{selectedCustomer.email}</span>
                 </div>
 
-                <div style={styles.currentBalance}>
-                  <strong>{selectedCustomer.stamps}</strong>
-                  <span>CURRENT STAMPS</span>
+                {selectedValues ? (
+                  <div style={styles.balanceGrid}>
+                    <div style={styles.balanceItem}>
+                      <strong>{selectedValues.allowance}</strong>
+                      <span>ALLOWANCE</span>
+                    </div>
+
+                    <div style={styles.balanceItem}>
+                      <strong>{selectedValues.used}</strong>
+                      <span>USED</span>
+                    </div>
+
+                    <div style={styles.balanceItem}>
+                      <strong>{selectedValues.available}</strong>
+                      <span>AVAILABLE</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={styles.migrationNotice}>
+                    <strong>REQUIRES MIGRATION</strong>
+                    <span>
+                      Allowance cannot be changed until this customer's
+                      historical data has been reconciled.
+                    </span>
+                    {selectedCustomer.legacyStamps !== null &&
+                      selectedCustomer.legacyStamps !== undefined && (
+                        <span>
+                          Legacy stamp value: {selectedCustomer.legacyStamps}
+                        </span>
+                      )}
+                  </div>
+                )}
+
+                <div style={styles.cardStampInfo}>
+                  <span>REWARD CARD PROGRESS</span>
+                  <strong>
+                    {selectedCustomer.cardStampsNeedsMigration
+                      ? "Needs reconciliation"
+                      : selectedCustomer.cardStamps == null
+                        ? "Not available"
+                        : `${selectedCustomer.cardStamps} / 6`}
+                  </strong>
+                  <small>
+                    Separate from the allowance. This update will not change
+                    reward-card progress.
+                  </small>
                 </div>
 
                 <button
@@ -436,70 +619,69 @@ export default function CustomerStampManagement({
 
         {isBulk && (
           <div style={styles.memberSummary}>
-            <div>
-              <span style={styles.summaryLabel}>
-                REGISTERED LOYALTY MEMBERS
-              </span>
-              <strong style={styles.memberNumber}>
-                {loyaltyMembers.length.toLocaleString("en-GB")}
-              </strong>
+            <div style={styles.memberCounts}>
+              <div>
+                <span style={styles.summaryLabel}>
+                  REGISTERED LOYALTY MEMBERS
+                </span>
+                <strong style={styles.memberNumber}>
+                  {loyaltyMembers.length.toLocaleString("en-GB")}
+                </strong>
+              </div>
+
+              <div>
+                <span style={styles.summaryLabel}>
+                  ELIGIBLE TO UPDATE
+                </span>
+                <strong style={styles.memberNumber}>
+                  {eligibleMembers.length.toLocaleString("en-GB")}
+                </strong>
+              </div>
+
+              <div>
+                <span style={styles.summaryLabel}>
+                  REQUIRING MIGRATION
+                </span>
+                <strong style={styles.migrationNumber}>
+                  {migrationMembers.length.toLocaleString("en-GB")}
+                </strong>
+              </div>
             </div>
 
             <p style={styles.summaryDescription}>
-              Every registered loyalty member will be included.
-              Customers without enough stamps for a deduction will not be changed.
+              Only customers with verified allowance and used values will be
+              included. Customers requiring migration are excluded and will
+              not be changed.
             </p>
           </div>
         )}
 
         <div style={styles.divider} />
 
-        <div style={styles.formGrid}>
-          <div style={styles.fieldGroup}>
-            <label style={styles.label} htmlFor="stamp-adjustment">
-              ADJUSTMENT
-            </label>
+        <div style={styles.fieldGroup}>
+          <label style={styles.label} htmlFor="stamp-amount">
+            NEW TOTAL STAMP ALLOWANCE
+          </label>
 
-            <select
-              id="stamp-adjustment"
-              value={adjustment}
-              onChange={(event) => {
-                setAdjustment(event.target.value as Adjustment);
-                clearFeedback();
-              }}
-              style={styles.select}
-              disabled={loading}
-            >
-              <option value="add">Add stamps</option>
-              <option value="deduct">Deduct stamps</option>
-            </select>
-          </div>
-
-          <div style={styles.fieldGroup}>
-            <label style={styles.label} htmlFor="stamp-amount">
-              NUMBER OF STAMPS
-            </label>
-
-            <select
-              id="stamp-amount"
-              value={amount}
-              onChange={(event) => {
-                setAmount(event.target.value);
-                clearFeedback();
-              }}
-              style={styles.select}
-              disabled={loading}
-            >
-              <option value="6">6 stamps</option>
-              <option value="9">9 stamps</option>
-              <option value="12">12 stamps</option>
-            </select>
-          </div>
+          <select
+            id="stamp-amount"
+            value={amount}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              clearFeedback();
+            }}
+            style={styles.select}
+            disabled={loading}
+          >
+            <option value="6">6 stamps total</option>
+            <option value="9">9 stamps total</option>
+            <option value="12">12 stamps total</option>
+          </select>
         </div>
 
         <div style={styles.fieldGroup}>
           <label style={styles.label} htmlFor="stamp-reason">
-            REASON FOR ADJUSTMENT
+            REASON FOR ALLOWANCE CHANGE
           </label>
 
           <input
@@ -512,57 +694,50 @@ export default function CustomerStampManagement({
               setWarning("");
             }}
             maxLength={500}
-            placeholder="Enter reason for adjustment"
+            placeholder="Enter reason for changing the allowance"
             style={styles.input}
             disabled={loading}
           />
 
           <p style={styles.fieldNote}>
-            Required. This reason will be recorded in the loyalty activity history.
+            Required. This reason will be recorded in the loyalty activity
+            history.
           </p>
         </div>
 
         <div style={styles.preview}>
           <div>
-            <span style={styles.previewLabel}>ADJUSTMENT PREVIEW</span>
+            <span style={styles.previewLabel}>NEW ALLOWANCE</span>
 
-            <strong
-              style={{
-                ...styles.previewTitle,
-                color: adjustment === "add" ? "#B4FF00" : "#ff8585",
-              }}
-            >
-              {adjustment === "add" ? "+" : "−"}
+            <strong style={styles.previewTitle}>
               {stampAmount} STAMPS
             </strong>
 
             <span style={styles.previewSmall}>
-              {isBulk ? "PER LOYALTY MEMBER" : "FOR ONE CUSTOMER"}
+              TOTAL ENTITLEMENT, NOT AN ADDITION
             </span>
           </div>
 
           <div style={styles.previewRight}>
             <strong>
               {isBulk
-                ? loyaltyMembers.length.toLocaleString("en-GB")
+                ? eligibleMembers.length.toLocaleString("en-GB")
                 : selectedCustomer
                   ? "1"
                   : "—"}
             </strong>
-            <span>{isBulk ? "MEMBERS" : "CUSTOMER"}</span>
+            <span>
+              {isBulk ? "ELIGIBLE CUSTOMERS" : "CUSTOMER"}
+            </span>
           </div>
         </div>
 
         <div style={styles.info}>
           <strong>Important:</strong>{" "}
-          This changes the customer's current stamp balance only.
-          It does not change reward definitions or redemption history.
-          {adjustment === "add" && (
-            <> Stamps are added on top of the existing balance.</>
-          )}
-          {adjustment === "deduct" && (
-            <> A deduction cannot take a customer's balance below zero.</>
-          )}
+          This sets the customer's total allowance to {stampAmount}. Any
+          stamps already used are preserved, and the available balance is
+          recalculated. It does not change the separate six-stamp reward
+          card, reward definitions, redemption history or wallet.
         </div>
 
         {error && <div style={styles.error}>{error}</div>}
@@ -578,60 +753,46 @@ export default function CustomerStampManagement({
                   <strong>{summary.succeeded}</strong>
                   <span>SUCCESSFUL</span>
                 </div>
+
                 <div>
                   <strong>{summary.failed}</strong>
                   <span>FAILED</span>
                 </div>
+
                 <div>
                   <strong>{summary.total}</strong>
-                  <span>TOTAL</span>
+                  <span>PROCESSED</span>
                 </div>
               </div>
             )}
+
+            {summary?.skipped ? (
+              <p style={styles.skippedNote}>
+                {summary.skipped} customers requiring migration were excluded.
+              </p>
+            ) : null}
           </div>
         )}
 
         <button
           type="button"
           onClick={applyAdjustment}
-          disabled={
-            loading ||
-            !validAmount ||
-            !reason.trim() ||
-            reason.trim().length > 500 ||
-            (isBulk ? loyaltyMembers.length === 0 : !selectedCustomer)
-          }
+          disabled={cannotSubmit}
           style={{
             ...styles.submitButton,
-            background: adjustment === "add" ? "#B4FF00" : "#111",
-            color: adjustment === "add" ? "#111" : "#fff",
-            opacity:
-              loading ||
-              !validAmount ||
-              !reason.trim() ||
-              reason.trim().length > 500 ||
-              (isBulk ? loyaltyMembers.length === 0 : !selectedCustomer)
-                ? 0.5
-                : 1,
-            cursor:
-              loading ||
-              !validAmount ||
-              !reason.trim() ||
-              reason.trim().length > 500 ||
-              (isBulk ? loyaltyMembers.length === 0 : !selectedCustomer)
-                ? "not-allowed"
-                : "pointer",
+            opacity: cannotSubmit ? 0.5 : 1,
+            cursor: cannotSubmit ? "not-allowed" : "pointer",
           }}
         >
           {loading
-            ? "UPDATING STAMPS..."
-            : `${adjustment === "add" ? "ADD" : "DEDUCT"} ${stampAmount} STAMPS ${
-                isBulk ? "FOR ALL LOYALTY MEMBERS" : "FOR CUSTOMER"
+            ? "UPDATING ALLOWANCE..."
+            : `SET ALLOWANCE TO ${stampAmount} ${
+                isBulk ? "FOR ELIGIBLE MEMBERS" : "FOR CUSTOMER"
               }`}
         </button>
 
         <p style={styles.note}>
-          Successful adjustments update the Shopify stamp balance and
+          Successful changes update the Shopify allowance metafields and
           attempt to record the action in the loyalty activity history.
         </p>
       </div>
@@ -767,23 +928,59 @@ const styles: Record<string, CSSProperties> = {
   },
   selectedCustomer: {
     display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: "12px",
+    flexDirection: "column",
+    gap: "14px",
     padding: "14px",
     marginTop: "12px",
     background: "#f3f8e9",
     border: "1px solid #d6e8b8",
     borderRadius: "6px",
   },
-  currentBalance: {
+  selectedIdentity: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "4px",
+    fontSize: "12px",
+  },
+  balanceGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: "8px",
+  },
+  balanceItem: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: "3px",
+    gap: "4px",
+    padding: "12px 6px",
+    background: "#fff",
+    border: "1px solid #d6e8b8",
+    borderRadius: "5px",
+  },
+  migrationNotice: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    padding: "12px",
+    color: "#805600",
+    background: "#fff8e5",
+    border: "1px solid #ead28a",
+    borderRadius: "5px",
+    fontSize: "11px",
+    lineHeight: 1.5,
+  },
+  cardStampInfo: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "4px",
+    padding: "12px",
+    background: "#fff",
+    border: "1px solid #ddd",
+    borderRadius: "5px",
+    fontSize: "10px",
   },
   changeButton: {
+    alignSelf: "flex-start",
     border: "1px solid #aaa",
     borderRadius: "4px",
     padding: "8px 10px",
@@ -794,14 +991,17 @@ const styles: Record<string, CSSProperties> = {
   },
   memberSummary: {
     display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    flexWrap: "wrap",
+    flexDirection: "column",
     gap: "15px",
     background: "#f5f5f5",
     border: "1px solid #ddd",
     borderRadius: "7px",
     padding: "17px",
+  },
+  memberCounts: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+    gap: "15px",
   },
   summaryLabel: {
     display: "block",
@@ -817,8 +1017,14 @@ const styles: Record<string, CSSProperties> = {
     fontWeight: 950,
     color: "#111",
   },
+  migrationNumber: {
+    display: "block",
+    fontSize: "27px",
+    fontWeight: 950,
+    color: "#a66a00",
+  },
   summaryDescription: {
-    maxWidth: "340px",
+    maxWidth: "600px",
     color: "#777",
     fontSize: "11px",
     lineHeight: 1.6,
@@ -828,12 +1034,6 @@ const styles: Record<string, CSSProperties> = {
     height: "1px",
     background: "#ddd",
     margin: "22px 0",
-  },
-  formGrid: {
-    display: "grid",
-    gridTemplateColumns:
-      "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
-    gap: "16px",
   },
   fieldNote: {
     color: "#888",
@@ -865,6 +1065,7 @@ const styles: Record<string, CSSProperties> = {
     display: "block",
     fontSize: "23px",
     fontWeight: 950,
+    color: "#B4FF00",
   },
   previewSmall: {
     display: "block",
@@ -928,12 +1129,18 @@ const styles: Record<string, CSSProperties> = {
     gap: "10px",
     marginTop: "15px",
   },
+  skippedNote: {
+    margin: "12px 0 0",
+    fontSize: "11px",
+  },
   submitButton: {
     width: "100%",
     marginTop: "18px",
     padding: "17px",
     border: "2px solid #111",
     borderRadius: "7px",
+    background: "#B4FF00",
+    color: "#111",
     fontSize: "10px",
     fontWeight: 950,
     letterSpacing: "1px",
