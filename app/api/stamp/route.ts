@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { getStaffId } from "../../../lib/staff-auth";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const ALLOWED_LOCATIONS = [
   "Liverpool · Fazakerley",
@@ -19,53 +20,79 @@ function getDatabaseSettings() {
     throw new Error("Supabase settings are missing");
   }
 
+  return { baseUrl: url.replace(/\/$/, ""), key };
+}
+
+function databaseHeaders(key: string) {
   return {
-    baseUrl: url.replace(/\/$/, ""),
-    key,
+    "Content-Type": "application/json",
+    apikey: key,
+    Authorization: `Bearer ${key}`,
   };
+}
+
+function parseNonNegativeInteger(value: unknown, label: string) {
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error(`Customer has invalid ${label}`);
+  }
+
+  return parsed;
 }
 
 async function recordActivity(
   customerId: string,
-  stamps: number,
+  allowance: number,
+  used: number,
+  available: number,
+  cardStamps: number,
   eventTypes: string[],
   staffId: number,
   location: string
 ): Promise<boolean> {
   const { baseUrl, key } = getDatabaseSettings();
-
-  const headers = {
-    "Content-Type": "application/json",
-    apikey: key,
-    Authorization: `Bearer ${key}`,
-  };
+  const headers = databaseHeaders(key);
+  const timestamp = new Date().toISOString();
 
   const loyaltyRows = eventTypes.map((eventType) => ({
     customer_id: customerId,
     event_type: eventType,
     metadata: {
-      stamps,
+      allowance,
+      used,
+      available,
+      stamps: available,
+      card_stamps: cardStamps,
       source: "staff_portal",
       staff_id: staffId,
       location,
+      occurred_at: timestamp,
     },
   }));
 
+  let loyaltyLogged = false;
+
   try {
-    const loyaltyResponse = await fetch(
+    const response = await fetch(
       `${baseUrl}/rest/v1/loyalty_activity`,
       {
         method: "POST",
-        headers,
+        headers: {
+          ...headers,
+          Prefer: "return=minimal",
+        },
         body: JSON.stringify(loyaltyRows),
         cache: "no-store",
       }
     );
 
-    if (!loyaltyResponse.ok) {
+    loyaltyLogged = response.ok;
+
+    if (!response.ok) {
       console.error(
         "Supabase loyalty activity logging failed:",
-        await loyaltyResponse.text()
+        await response.text()
       );
     }
   } catch (error) {
@@ -75,21 +102,25 @@ async function recordActivity(
   const staffRows = eventTypes.map((eventType) => ({
     staff_id: staffId,
     customer_id: customerId,
-    action_type:
-      eventType === "stamp_awarded"
-        ? "stamp_awarded"
-        : "reward_unlocked",
+    action_type: eventType,
     location,
     source_event_id: `loyalty:${randomUUID()}`,
     details: {
-      stamps,
+      allowance,
+      used,
+      available,
+      stamps: available,
+      card_stamps: cardStamps,
       event_type: eventType,
       source: "staff_portal",
+      occurred_at: timestamp,
     },
   }));
 
+  let staffLogged = false;
+
   try {
-    const staffResponse = await fetch(
+    const response = await fetch(
       `${baseUrl}/rest/v1/staff_activity`,
       {
         method: "POST",
@@ -102,19 +133,19 @@ async function recordActivity(
       }
     );
 
-    if (!staffResponse.ok) {
-      console.error(
-        "Staff loyalty audit logging failed:",
-        await staffResponse.text()
-      );
-      return false;
-    }
+    staffLogged = response.ok;
 
-    return true;
+    if (!response.ok) {
+      console.error(
+        "Staff activity logging failed:",
+        await response.text()
+      );
+    }
   } catch (error) {
-    console.error("Staff loyalty audit logging error:", error);
-    return false;
+    console.error("Staff activity logging error:", error);
   }
+
+  return loyaltyLogged && staffLogged;
 }
 
 export async function POST(request: NextRequest) {
@@ -141,6 +172,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Verify staff account and assigned location.
     const { baseUrl, key } = getDatabaseSettings();
 
     const staffUrl = new URL(
@@ -155,18 +187,11 @@ export async function POST(request: NextRequest) {
     staffUrl.searchParams.set("limit", "1");
 
     const staffResponse = await fetch(staffUrl.toString(), {
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-      },
+      headers: databaseHeaders(key),
       cache: "no-store",
     });
 
     if (!staffResponse.ok) {
-      console.error(
-        "Staff account lookup failed:",
-        await staffResponse.text()
-      );
       throw new Error("Unable to verify staff account");
     }
 
@@ -189,6 +214,7 @@ export async function POST(request: NextRequest) {
       throw new Error("Staff member has no valid assigned location");
     }
 
+    // Shopify authentication.
     const shop = process.env.SHOPIFY_SHOP;
     const clientId = process.env.SHOPIFY_API_KEY;
     const clientSecret = process.env.SHOPIFY_API_SECRET;
@@ -225,15 +251,37 @@ export async function POST(request: NextRequest) {
       "X-Shopify-Access-Token": tokenData.access_token,
     };
 
+    // Read all four loyalty fields.
     const customerResponse = await fetch(endpoint, {
       method: "POST",
       headers,
       body: JSON.stringify({
         query: `
-          query GetCustomerStamps($id: ID!) {
+          query GetCustomerLoyalty($id: ID!) {
             customer(id: $id) {
               id
-              metafield(namespace: "loyalty", key: "stamps") {
+              allowance: metafield(
+                namespace: "loyalty",
+                key: "allowance"
+              ) {
+                value
+              }
+              used: metafield(
+                namespace: "loyalty",
+                key: "used"
+              ) {
+                value
+              }
+              stamps: metafield(
+                namespace: "loyalty",
+                key: "stamps"
+              ) {
+                value
+              }
+              cardStamps: metafield(
+                namespace: "loyalty",
+                key: "card_stamps"
+              ) {
                 value
               }
             }
@@ -245,30 +293,77 @@ export async function POST(request: NextRequest) {
     });
 
     const customerData = await customerResponse.json();
+    const customer = customerData.data?.customer;
 
     if (
       !customerResponse.ok ||
       customerData.errors ||
-      !customerData.data?.customer
+      !customer
     ) {
       throw new Error("Unable to retrieve customer");
     }
 
-    const currentStamps = Math.max(
-      0,
-      Number(customerData.data.customer.metafield?.value || 0) || 0
+    // Do not guess or migrate an old balance here.
+    if (
+      customer.allowance?.value == null ||
+      customer.used?.value == null
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "This customer's loyalty balance needs to be migrated before a stamp can be added.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const allowance = parseNonNegativeInteger(
+      customer.allowance.value,
+      "allowance"
     );
 
-    const newStamps = currentStamps + 1;
+    const used = parseNonNegativeInteger(
+      customer.used.value,
+      "used stamp count"
+    );
 
+    if (
+      ![6, 9, 12].includes(allowance) ||
+      used > allowance
+    ) {
+      throw new Error("Customer has invalid loyalty allowance data");
+    }
+
+    const available = allowance - used;
+
+    const currentCardStamps =
+      customer.cardStamps?.value == null
+        ? 0
+        : parseNonNegativeInteger(
+            customer.cardStamps.value,
+            "reward card progress"
+          );
+
+    const newCardStamps = currentCardStamps + 1;
+
+    if (!Number.isSafeInteger(newCardStamps)) {
+      throw new Error("Resulting reward card progress is too large");
+    }
+
+    // Save reward-card progress and keep available stamps in sync.
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
       body: JSON.stringify({
         query: `
-          mutation SaveCustomerStamp($metafields: [MetafieldsSetInput!]!) {
+          mutation SaveCustomerStamp(
+            $metafields: [MetafieldsSetInput!]!
+          ) {
             metafieldsSet(metafields: $metafields) {
               metafields {
+                namespace
+                key
                 value
               }
               userErrors {
@@ -283,9 +378,16 @@ export async function POST(request: NextRequest) {
             {
               ownerId: customerId,
               namespace: "loyalty",
+              key: "card_stamps",
+              type: "number_integer",
+              value: String(newCardStamps),
+            },
+            {
+              ownerId: customerId,
+              namespace: "loyalty",
               key: "stamps",
               type: "number_integer",
-              value: String(newStamps),
+              value: String(available),
             },
           ],
         },
@@ -294,27 +396,38 @@ export async function POST(request: NextRequest) {
     });
 
     const saveData = await saveResponse.json();
+    const saveResult = saveData.data?.metafieldsSet;
 
     if (
       !saveResponse.ok ||
       saveData.errors ||
-      saveData.data?.metafieldsSet?.userErrors?.length
+      !saveResult ||
+      saveResult.userErrors?.length
     ) {
+      console.error(
+        "Shopify stamp save failed:",
+        saveData.errors || saveResult?.userErrors || saveData
+      );
+
       throw new Error("Unable to save customer stamp");
     }
 
+    // Detect a newly unlocked six-stamp reward.
     const events = ["stamp_awarded"];
 
-    const previousRewardThreshold = Math.floor(currentStamps / 6);
-    const newRewardThreshold = Math.floor(newStamps / 6);
-
-    if (newRewardThreshold > previousRewardThreshold) {
+    if (
+      Math.floor(newCardStamps / 6) >
+      Math.floor(currentCardStamps / 6)
+    ) {
       events.push("reward_unlocked");
     }
 
     const auditLogged = await recordActivity(
       customerId,
-      newStamps,
+      allowance,
+      used,
+      available,
+      newCardStamps,
       events,
       staffId,
       staffLocation
@@ -324,8 +437,12 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      stamps: newStamps,
-      reward: newStamps >= 6,
+      allowance,
+      used,
+      available,
+      stamps: available,
+      cardStamps: newCardStamps,
+      reward: rewardUnlocked,
       auditLogged,
       message: rewardUnlocked
         ? "Reward unlocked!"
