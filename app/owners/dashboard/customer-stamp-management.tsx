@@ -33,7 +33,7 @@ export default function CustomerStampManagement({
 }: Props) {
   const [target, setTarget] = useState<Target>("individual");
   const [adjustment, setAdjustment] = useState<Adjustment>("add");
-  const [amount, setAmount] = useState("3");
+  const [amount, setAmount] = useState("6");
   const [search, setSearch] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [reason, setReason] = useState("");
@@ -53,10 +53,11 @@ export default function CustomerStampManagement({
 
     if (!query) return loyaltyMembers;
 
-    return loyaltyMembers.filter((customer) =>
-      customer.name.toLowerCase().includes(query) ||
-      customer.email.toLowerCase().includes(query) ||
-      customer.id.toLowerCase().includes(query)
+    return loyaltyMembers.filter(
+      (customer) =>
+        customer.name.toLowerCase().includes(query) ||
+        customer.email.toLowerCase().includes(query) ||
+        customer.id.toLowerCase().includes(query)
     );
   }, [loyaltyMembers, search]);
 
@@ -65,7 +66,7 @@ export default function CustomerStampManagement({
   );
 
   const stampAmount = Number(amount);
-  const validAmount = [3, 6].includes(stampAmount);
+  const validAmount = [6, 9, 12].includes(stampAmount);
   const isBulk = target === "bulk";
 
   function clearFeedback() {
@@ -89,7 +90,7 @@ export default function CustomerStampManagement({
     clearFeedback();
 
     if (!validAmount) {
-      setError("Please choose either 3 or 6 stamps.");
+      setError("Please choose 6, 9 or 12 stamps.");
       return;
     }
 
@@ -125,7 +126,7 @@ export default function CustomerStampManagement({
         (
           adjustment === "add"
             ? "This will add stamps to each member's existing balance."
-            : "Customers without enough stamps will fail individually. Their balances will not go below zero."
+            : "This will deduct stamps from each member's existing balance. Customers without enough stamps will not be changed."
         ) +
         "\n\nAre you sure you want to continue?"
       );
@@ -213,7 +214,7 @@ export default function CustomerStampManagement({
 
       if (result.auditLogged === false) {
         setWarning(
-          "The stamp balance was updated, but the activity history entry could not be saved. Please check the Supabase loyalty_activity table."
+          "The stamp balance was updated, but the activity history entry could not be saved. Please check Supabase."
         );
       }
 
@@ -292,13 +293,13 @@ export default function CustomerStampManagement({
 
       if (auditFailures > 0) {
         setWarning(
-          `${auditFailures} successful balance updates could not be recorded in the activity history. Please check Supabase before considering the audit complete.`
+          `${auditFailures} successful balance updates could not be recorded in the activity history. Please check Supabase.`
         );
       }
 
       if (failed > 0) {
         setError(
-          `${failed} customers could not be updated. Successful changes have been refreshed. Do not repeat the bulk action without checking the results first.`
+          `${failed} customers could not be updated. Successful changes have been refreshed. Check the results before repeating this adjustment.`
         );
       }
 
@@ -323,8 +324,8 @@ export default function CustomerStampManagement({
           <p style={styles.eyebrow}>CUSTOMER ACCOUNT CONTROL</p>
           <h2 style={styles.title}>STAMP MANAGEMENT.</h2>
           <p style={styles.description}>
-            Add or deduct loyalty stamps from an individual customer
-            or make an adjustment across all registered loyalty members.
+            Add or deduct stamps from an individual customer or all
+            registered loyalty members.
           </p>
         </div>
 
@@ -446,7 +447,7 @@ export default function CustomerStampManagement({
 
             <p style={styles.summaryDescription}>
               Every registered loyalty member will be included.
-              Customers without enough stamps for a deduction will fail individually.
+              Customers without enough stamps for a deduction will not be changed.
             </p>
           </div>
         )}
@@ -489,8 +490,9 @@ export default function CustomerStampManagement({
               style={styles.select}
               disabled={loading}
             >
-              <option value="3">3 stamps</option>
               <option value="6">6 stamps</option>
+              <option value="9">9 stamps</option>
+              <option value="12">12 stamps</option>
             </select>
           </div>
         </div>
@@ -510,7 +512,7 @@ export default function CustomerStampManagement({
               setWarning("");
             }}
             maxLength={500}
-            placeholder="e.g. Customer service gesture"
+            placeholder="Enter reason for adjustment"
             style={styles.input}
             disabled={loading}
           />
@@ -531,7 +533,7 @@ export default function CustomerStampManagement({
               }}
             >
               {adjustment === "add" ? "+" : "−"}
-              {validAmount ? stampAmount : "—"} STAMPS
+              {stampAmount} STAMPS
             </strong>
 
             <span style={styles.previewSmall}>
@@ -554,10 +556,9 @@ export default function CustomerStampManagement({
         <div style={styles.info}>
           <strong>Important:</strong>{" "}
           This changes the customer's current stamp balance only.
-          It does not reset redeemed rewards, change redemption history,
-          or alter reward definitions.
+          It does not change reward definitions or redemption history.
           {adjustment === "add" && (
-            <> Added stamps are placed on top of the existing balance.</>
+            <> Stamps are added on top of the existing balance.</>
           )}
           {adjustment === "deduct" && (
             <> A deduction cannot take a customer's balance below zero.</>
@@ -624,14 +625,14 @@ export default function CustomerStampManagement({
         >
           {loading
             ? "UPDATING STAMPS..."
-            : `${adjustment === "add" ? "ADD" : "DEDUCT"} ${validAmount ? stampAmount : ""} STAMPS ${
+            : `${adjustment === "add" ? "ADD" : "DEDUCT"} ${stampAmount} STAMPS ${
                 isBulk ? "FOR ALL LOYALTY MEMBERS" : "FOR CUSTOMER"
               }`}
         </button>
 
         <p style={styles.note}>
-          Every successful adjustment updates the Shopify loyalty stamp
-          balance and attempts to create an entry in the loyalty activity history.
+          Successful adjustments update the Shopify stamp balance and
+          attempt to record the action in the loyalty activity history.
         </p>
       </div>
     </section>
