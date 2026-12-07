@@ -13,61 +13,149 @@ type Customer = {
   dateOfBirth: string | null;
 };
 
+type Adjustment = "add" | "deduct";
+type Target = "individual" | "bulk";
+
 type Props = {
   customers: Customer[];
   onUpdated: (customerId: string, stamps: number) => void;
+};
+
+type ResultSummary = {
+  succeeded: number;
+  failed: number;
+  total: number;
 };
 
 export default function CustomerStampManagement({
   customers,
   onUpdated,
 }: Props) {
+  const [target, setTarget] = useState<Target>("individual");
+  const [adjustment, setAdjustment] = useState<Adjustment>("add");
   const [amount, setAmount] = useState("3");
+  const [search, setSearch] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [summary, setSummary] = useState<{
-    succeeded: number;
-    failed: number;
-    total: number;
-  } | null>(null);
+  const [summary, setSummary] = useState<ResultSummary | null>(null);
 
   const loyaltyMembers = useMemo(
     () => customers.filter((customer) => customer.loyaltyMember),
     [customers]
   );
 
+  const matchingCustomers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    if (!query) return loyaltyMembers;
+
+    return loyaltyMembers.filter((customer) => {
+      return (
+        customer.name.toLowerCase().includes(query) ||
+        customer.email.toLowerCase().includes(query) ||
+        customer.id.toLowerCase().includes(query)
+      );
+    });
+  }, [loyaltyMembers, search]);
+
+  const selectedCustomer = loyaltyMembers.find(
+    (customer) => customer.id === selectedCustomerId
+  );
+
   const stampAmount = Number(amount);
   const validAmount = [3, 6].includes(stampAmount);
+  const isBulk = target === "bulk";
 
-  async function applyCampaign() {
-    if (loyaltyMembers.length === 0) {
+  function clearFeedback() {
+    setError("");
+    setMessage("");
+    setSummary(null);
+  }
+
+  async function applyAdjustment() {
+    clearFeedback();
+
+    if (!validAmount) {
+      setError("Please choose either 3 or 6 stamps.");
+      return;
+    }
+
+    if (!reason.trim()) {
+      setError("Please enter a reason for this adjustment.");
+      return;
+    }
+
+    if (isBulk && loyaltyMembers.length === 0) {
       setError("There are no registered loyalty members to update.");
       return;
     }
 
-    if (!validAmount) {
-      setError("Bonus stamps must be either 3 or 6.");
+    if (!isBulk && !selectedCustomer) {
+      setError("Please search for and select a loyalty member.");
+      return;
+    }
+
+    if (isBulk) {
+      const action = adjustment === "add" ? "bulk_add" : "bulk_deduct";
+
+      const confirmed = window.confirm(
+        `BULK STAMP ADJUSTMENT\n\n` +
+        `Action: ${adjustment.toUpperCase()}\n` +
+        `Amount: ${stampAmount} stamps per customer\n` +
+        `Customers: ${loyaltyMembers.length}\n` +
+        `Reason: ${reason.trim()}\n\n` +
+        (
+          adjustment === "add"
+            ? "This will add stamps to each member's existing balance."
+            : "Customers without enough stamps will be skipped. Their balances will not go below zero."
+        ) +
+        `\n\nAre you sure you want to continue?`
+      );
+
+      if (!confirmed) return;
+
+      await submitBulkAdjustment(action);
+      return;
+    }
+
+    const currentStamps = selectedCustomer!.stamps;
+
+    if (
+      adjustment === "deduct" &&
+      currentStamps < stampAmount
+    ) {
+      setError(
+        `This customer currently has ${currentStamps} stamps. They cannot have ${stampAmount} deducted.`
+      );
       return;
     }
 
     const confirmed = window.confirm(
-      `BULK STAMP CAMPAIGN\n\n` +
-      `You are about to add ${stampAmount} bonus ` +
-      `stamps to EVERY registered Planet Health loyalty member.\n\n` +
-      `Customers affected: ${loyaltyMembers.length}\n\n` +
-      `This will be added to their existing stamp balances. ` +
-      `Balances can exceed six stamps.\n\n` +
-      `Are you sure you want to continue?`
+      `INDIVIDUAL STAMP ADJUSTMENT\n\n` +
+      `Customer: ${selectedCustomer!.name}\n` +
+      `Current balance: ${currentStamps}\n` +
+      `Action: ${adjustment.toUpperCase()} ${stampAmount} stamps\n` +
+      `New balance: ${
+        adjustment === "add"
+          ? currentStamps + stampAmount
+          : currentStamps - stampAmount
+      }\n` +
+      `Reason: ${reason.trim()}\n\n` +
+      `Confirm this adjustment?`
     );
 
     if (!confirmed) return;
 
+    await submitIndividualAdjustment();
+  }
+
+  async function submitIndividualAdjustment() {
+    if (!selectedCustomer) return;
+
     setLoading(true);
-    setError("");
-    setMessage("");
-    setSummary(null);
 
     try {
       const response = await fetch("/api/owners-loyalty", {
@@ -76,7 +164,65 @@ export default function CustomerStampManagement({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          action: "bulk_add",
+          customerId: selectedCustomer.id,
+          adjustment,
+          amount: stampAmount,
+          reason: reason.trim(),
+        }),
+        cache: "no-store",
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || result.success !== true) {
+        throw new Error(
+          result.message || "Unable to update this customer's stamps."
+        );
+      }
+
+      const newBalance = Number(result.stamps);
+
+      if (!Number.isSafeInteger(newBalance) || newBalance < 0) {
+        throw new Error("The server returned an invalid stamp balance.");
+      }
+
+      onUpdated(selectedCustomer.id, newBalance);
+
+      setMessage(
+        `${selectedCustomer.name}'s stamp balance has been updated successfully.`
+      );
+
+      setSummary({
+        succeeded: 1,
+        failed: 0,
+        total: 1,
+      });
+
+      setReason("");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitBulkAdjustment(
+    action: "bulk_add" | "bulk_deduct"
+  ) {
+    setLoading(true);
+
+    try {
+      const response = await fetch("/api/owners-loyalty", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action,
           customerIds: loyaltyMembers.map((customer) => customer.id),
           amount: stampAmount,
           reason: reason.trim(),
@@ -104,23 +250,24 @@ export default function CustomerStampManagement({
 
       if (!response.ok) {
         throw new Error(
-          result.message || "Unable to apply the bulk stamp campaign."
+          result.message || "Unable to complete the bulk adjustment."
         );
       }
 
       const succeeded = Number(result.succeeded) || 0;
       const failed = Number(result.failed) || 0;
-      const total = Number(result.totalCustomers) || loyaltyMembers.length;
+      const total =
+        Number(result.totalCustomers) || loyaltyMembers.length;
 
       setSummary({ succeeded, failed, total });
 
       setMessage(
-        result.message || "Bulk stamp campaign completed."
+        result.message || "Bulk stamp adjustment completed."
       );
 
       if (failed > 0) {
         setError(
-          "Some customers were not updated. Successful updates have been refreshed. Check the failed results before attempting another campaign, to avoid giving duplicate bonus stamps."
+          "Some customers could not be updated. Successful changes have been refreshed. Check the results before trying again to avoid duplicate adjustments."
         );
       }
 
@@ -147,119 +294,263 @@ export default function CustomerStampManagement({
           </p>
 
           <h2 style={styles.title}>
-            BULK STAMP CAMPAIGNS.
+            STAMP MANAGEMENT.
           </h2>
 
           <p style={styles.description}>
-            Give bonus loyalty stamps to every registered Planet
-            Health loyalty member in one operation. Existing
-            balances are preserved and bonus stamps are added on top.
+            Add or deduct loyalty stamps from an individual customer
+            or make an adjustment across all registered loyalty members.
           </p>
         </div>
 
         <div style={styles.headerBadge}>
-          ALL LOYALTY MEMBERS
+          STAMP CONTROL
         </div>
       </div>
 
       <div style={styles.panel}>
-        <div style={styles.memberCount}>
-          <div>
-            <span style={styles.countLabel}>
-              MEMBERS INCLUDED IN THIS CAMPAIGN
-            </span>
-          </div>
+        <div style={styles.fieldGroup}>
+          <label style={styles.label} htmlFor="stamp-target">
+            WHO DO YOU WANT TO UPDATE?
+          </label>
 
-          <div style={styles.countDescription}>
-            Every registered loyalty member included in this
-            campaign will receive the bonus stamps.
-          </div>
+          <select
+            id="stamp-target"
+            value={target}
+            onChange={(event) => {
+              setTarget(event.target.value as Target);
+              setSearch("");
+              setSelectedCustomerId("");
+              clearFeedback();
+            }}
+            style={styles.select}
+            disabled={loading}
+          >
+            <option value="individual">
+              Individual customer
+            </option>
+            <option value="bulk">
+              All loyalty members
+            </option>
+          </select>
         </div>
+
+        {!isBulk && (
+          <div style={styles.fieldGroup}>
+            <label style={styles.label} htmlFor="stamp-customer-search">
+              SEARCH FOR CUSTOMER
+            </label>
+
+            <input
+              id="stamp-customer-search"
+              type="text"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setSelectedCustomerId("");
+                clearFeedback();
+              }}
+              placeholder="Search by customer name, email or ID"
+              style={styles.input}
+              disabled={loading}
+            />
+
+            {search.trim() !== "" && (
+              <div style={styles.searchResults}>
+                {matchingCustomers.length === 0 ? (
+                  <p style={styles.noResults}>
+                    No matching loyalty members found.
+                  </p>
+                ) : (
+                  matchingCustomers.slice(0, 8).map((customer) => (
+                    <button
+                      key={customer.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCustomerId(customer.id);
+                        setSearch(
+                          `${customer.name} — ${customer.email}`
+                        );
+                        clearFeedback();
+                      }}
+                      style={styles.searchResult}
+                      disabled={loading}
+                    >
+                      <span style={styles.resultName}>
+                        {customer.name}
+                      </span>
+                      <span style={styles.resultEmail}>
+                        {customer.email}
+                      </span>
+                      <span style={styles.resultBalance}>
+                        {customer.stamps} stamps
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+
+            {selectedCustomer && (
+              <div style={styles.selectedCustomer}>
+                <div>
+                  <strong>{selectedCustomer.name}</strong>
+                  <span>{selectedCustomer.email}</span>
+                </div>
+
+                <div style={styles.currentBalance}>
+                  <strong>{selectedCustomer.stamps}</strong>
+                  <span>CURRENT STAMPS</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCustomerId("");
+                    setSearch("");
+                    clearFeedback();
+                  }}
+                  style={styles.changeButton}
+                  disabled={loading}
+                >
+                  CHANGE
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {isBulk && (
+          <div style={styles.memberSummary}>
+            <div>
+              <span style={styles.summaryLabel}>
+                REGISTERED LOYALTY MEMBERS
+              </span>
+              <strong style={styles.memberNumber}>
+                {loyaltyMembers.length.toLocaleString("en-GB")}
+              </strong>
+            </div>
+
+            <p style={styles.summaryDescription}>
+              Every registered loyalty member will be included.
+              Customers who do not have enough stamps for a deduction
+              will be skipped individually.
+            </p>
+          </div>
+        )}
 
         <div style={styles.divider} />
 
         <div style={styles.formGrid}>
-          <div>
-            <label
-              style={styles.label}
-              htmlFor="bulk-stamp-amount"
-            >
-              BONUS STAMPS PER CUSTOMER
+          <div style={styles.fieldGroup}>
+            <label style={styles.label} htmlFor="stamp-adjustment">
+              ADJUSTMENT
             </label>
 
             <select
-              id="bulk-stamp-amount"
+              id="stamp-adjustment"
+              value={adjustment}
+              onChange={(event) => {
+                setAdjustment(event.target.value as Adjustment);
+                clearFeedback();
+              }}
+              style={styles.select}
+              disabled={loading}
+            >
+              <option value="add">Add stamps</option>
+              <option value="deduct">Deduct stamps</option>
+            </select>
+          </div>
+
+          <div style={styles.fieldGroup}>
+            <label style={styles.label} htmlFor="stamp-amount">
+              NUMBER OF STAMPS
+            </label>
+
+            <select
+              id="stamp-amount"
               value={amount}
               onChange={(event) => {
                 setAmount(event.target.value);
-                setError("");
-                setMessage("");
-                setSummary(null);
+                clearFeedback();
               }}
               style={styles.select}
+              disabled={loading}
             >
               <option value="3">3 stamps</option>
               <option value="6">6 stamps</option>
             </select>
-
-            <p style={styles.fieldNote}>
-              Choose either 3 or 6 bonus stamps per member.
-              This is added to each member's existing stamp balance.
-            </p>
           </div>
+        </div>
 
-          <div>
-            <label
-              style={styles.label}
-              htmlFor="bulk-stamp-reason"
-            >
-              CAMPAIGN REASON (OPTIONAL)
-            </label>
+        <div style={styles.fieldGroup}>
+          <label style={styles.label} htmlFor="stamp-reason">
+            REASON FOR ADJUSTMENT
+          </label>
 
-            <input
-              id="bulk-stamp-reason"
-              type="text"
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                setError("");
-              }}
-              maxLength={500}
-              placeholder="e.g. Cheeky bonus"
-              style={styles.input}
-            />
+          <input
+            id="stamp-reason"
+            type="text"
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setError("");
+            }}
+            maxLength={500}
+            placeholder="e.g. Customer service gesture"
+            style={styles.input}
+            disabled={loading}
+          />
 
-            <p style={styles.fieldNote}>
-              This will be recorded in the loyalty activity history.
-            </p>
-          </div>
+          <p style={styles.fieldNote}>
+            Required. This reason will be recorded in the loyalty activity history.
+          </p>
         </div>
 
         <div style={styles.preview}>
           <div>
             <span style={styles.previewLabel}>
-              CAMPAIGN PREVIEW
+              ADJUSTMENT PREVIEW
             </span>
 
-            <strong style={styles.previewTitle}>
-              +{validAmount ? stampAmount : "—"} STAMPS
-              <span style={styles.previewSmall}> PER MEMBER</span>
+            <strong
+              style={{
+                ...styles.previewTitle,
+                color: adjustment === "add" ? "#B4FF00" : "#ff8585",
+              }}
+            >
+              {adjustment === "add" ? "+" : "−"}
+              {validAmount ? stampAmount : "—"} STAMPS
             </strong>
+
+            <span style={styles.previewSmall}>
+              {isBulk ? "PER LOYALTY MEMBER" : "FOR ONE CUSTOMER"}
+            </span>
           </div>
 
           <div style={styles.previewRight}>
             <strong>
-              {loyaltyMembers.length.toLocaleString("en-GB")}
+              {isBulk
+                ? loyaltyMembers.length.toLocaleString("en-GB")
+                : selectedCustomer
+                  ? "1"
+                  : "—"}
             </strong>
-            <span>MEMBERS</span>
+            <span>{isBulk ? "MEMBERS" : "CUSTOMER"}</span>
           </div>
         </div>
 
         <div style={styles.info}>
-          <strong>No six-stamp ceiling.</strong>{" "}
-          Bonus stamps are added to existing balances. For example,
-          a customer with 6 stamps who receives 3 bonus stamps
-          will have 9 stamps.
+          <strong>Important:</strong>{" "}
+          This changes the customer's current stamp balance only.
+          It does not reset redeemed rewards, change redemption history,
+          or alter the reward definitions.
+          {adjustment === "add" && (
+            <> Added stamps are placed on top of the existing balance.</>
+          )}
+          {adjustment === "deduct" && (
+            <> A deduction cannot take a customer's balance below zero.</>
+          )}
         </div>
 
         {error && (
@@ -295,37 +586,50 @@ export default function CustomerStampManagement({
 
         <button
           type="button"
-          onClick={applyCampaign}
+          onClick={applyAdjustment}
           disabled={
             loading ||
             !validAmount ||
-            loyaltyMembers.length === 0
+            !reason.trim() ||
+            (isBulk
+              ? loyaltyMembers.length === 0
+              : !selectedCustomer)
           }
           style={{
             ...styles.submitButton,
+            background:
+              adjustment === "add" ? "#B4FF00" : "#111",
+            color: adjustment === "add" ? "#111" : "#fff",
             opacity:
               loading ||
               !validAmount ||
-              loyaltyMembers.length === 0
+              !reason.trim() ||
+              (isBulk
+                ? loyaltyMembers.length === 0
+                : !selectedCustomer)
                 ? 0.5
                 : 1,
             cursor:
               loading ||
               !validAmount ||
-              loyaltyMembers.length === 0
+              !reason.trim() ||
+              (isBulk
+                ? loyaltyMembers.length === 0
+                : !selectedCustomer)
                 ? "not-allowed"
                 : "pointer",
           }}
         >
           {loading
-            ? "APPLYING CAMPAIGN..."
-            : `CONFIRM & ADD ${validAmount ? stampAmount : ""} STAMPS TO EVERY MEMBER`}
+            ? "UPDATING STAMPS..."
+            : `${adjustment === "add" ? "ADD" : "DEDUCT"} ${validAmount ? stampAmount : ""} STAMPS ${
+                isBulk ? "FOR ALL LOYALTY MEMBERS" : "FOR CUSTOMER"
+              }`}
         </button>
 
         <p style={styles.note}>
-          This updates Shopify customer loyalty balances.
-          Each successful update is also recorded in the
-          loyalty activity history with the campaign reason.
+          Every successful adjustment updates the Shopify loyalty stamp
+          balance and creates an entry in the loyalty activity history.
         </p>
       </div>
     </section>
@@ -335,7 +639,7 @@ export default function CustomerStampManagement({
 const styles: Record<string, CSSProperties> = {
   section: {
     marginTop: "30px",
-    marginBottom: "40px",
+    marginBottom: "30px",
   },
   header: {
     display: "flex",
@@ -380,36 +684,10 @@ const styles: Record<string, CSSProperties> = {
     borderRadius: "12px",
     padding: "22px",
   },
-  memberCount: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: "15px",
-    flexWrap: "wrap",
-  },
-  countLabel: {
-    display: "block",
-    color: "#777",
-    fontSize: "9px",
-    fontWeight: 950,
-    letterSpacing: "1px",
-  },
-  countDescription: {
-    color: "#777",
-    fontSize: "11px",
-    lineHeight: 1.6,
-    maxWidth: "300px",
-  },
-  divider: {
-    height: "1px",
-    background: "#ddd",
-    margin: "22px 0",
-  },
-  formGrid: {
-    display: "grid",
-    gridTemplateColumns:
-      "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
-    gap: "16px",
+  fieldGroup: {
+    position: "relative",
+    marginBottom: "18px",
+    minWidth: 0,
   },
   label: {
     display: "block",
@@ -431,17 +709,128 @@ const styles: Record<string, CSSProperties> = {
   select: {
     width: "100%",
     boxSizing: "border-box",
-    padding: "14px 44px 14px 14px",
+    padding: "14px",
     border: "1px solid #ccc",
     borderRadius: "6px",
     fontSize: "13px",
     outlineColor: "#45e017",
-    appearance: "none",
-    backgroundColor: "#fff",
-    backgroundImage:
-      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
-    backgroundRepeat: "no-repeat",
-    backgroundPosition: "right 16px center",
+    background: "#fff",
+  },
+  searchResults: {
+    position: "absolute",
+    top: "100%",
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    background: "#fff",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+    maxHeight: "280px",
+    overflowY: "auto",
+  },
+  searchResult: {
+    width: "100%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: "4px",
+    padding: "12px",
+    border: "none",
+    borderBottom: "1px solid #eee",
+    background: "#fff",
+    textAlign: "left",
+    cursor: "pointer",
+  },
+  resultName: {
+    fontSize: "12px",
+    fontWeight: 900,
+    color: "#111",
+  },
+  resultEmail: {
+    fontSize: "10px",
+    color: "#777",
+  },
+  resultBalance: {
+    fontSize: "10px",
+    fontWeight: 800,
+    color: "#52613c",
+  },
+  noResults: {
+    padding: "12px",
+    margin: 0,
+    color: "#777",
+    fontSize: "11px",
+  },
+  selectedCustomer: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "12px",
+    padding: "14px",
+    marginTop: "12px",
+    background: "#f3f8e9",
+    border: "1px solid #d6e8b8",
+    borderRadius: "6px",
+  },
+  currentBalance: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "3px",
+  },
+  changeButton: {
+    border: "1px solid #aaa",
+    borderRadius: "4px",
+    padding: "8px 10px",
+    background: "#fff",
+    fontSize: "9px",
+    fontWeight: 900,
+    cursor: "pointer",
+  },
+  memberSummary: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "15px",
+    background: "#f5f5f5",
+    border: "1px solid #ddd",
+    borderRadius: "7px",
+    padding: "17px",
+  },
+  summaryLabel: {
+    display: "block",
+    color: "#777",
+    fontSize: "9px",
+    fontWeight: 950,
+    letterSpacing: "1px",
+    marginBottom: "5px",
+  },
+  memberNumber: {
+    display: "block",
+    fontSize: "27px",
+    fontWeight: 950,
+    color: "#111",
+  },
+  summaryDescription: {
+    maxWidth: "340px",
+    color: "#777",
+    fontSize: "11px",
+    lineHeight: 1.6,
+    margin: 0,
+  },
+  divider: {
+    height: "1px",
+    background: "#ddd",
+    margin: "22px 0",
+  },
+  formGrid: {
+    display: "grid",
+    gridTemplateColumns:
+      "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+    gap: "16px",
   },
   fieldNote: {
     color: "#888",
@@ -459,7 +848,7 @@ const styles: Record<string, CSSProperties> = {
     color: "#fff",
     padding: "18px",
     borderRadius: "7px",
-    marginTop: "22px",
+    marginTop: "8px",
   },
   previewLabel: {
     display: "block",
@@ -470,13 +859,17 @@ const styles: Record<string, CSSProperties> = {
     marginBottom: "7px",
   },
   previewTitle: {
-    color: "#B4FF00",
+    display: "block",
     fontSize: "23px",
     fontWeight: 950,
   },
   previewSmall: {
-    color: "#fff",
-    fontSize: "10px",
+    display: "block",
+    color: "#aaa",
+    fontSize: "9px",
+    fontWeight: 800,
+    letterSpacing: "1px",
+    marginTop: "4px",
   },
   previewRight: {
     display: "flex",
@@ -503,6 +896,7 @@ const styles: Record<string, CSSProperties> = {
     borderRadius: "6px",
     padding: "12px",
     fontSize: "12px",
+    lineHeight: 1.5,
     marginTop: "15px",
   },
   success: {
@@ -512,6 +906,7 @@ const styles: Record<string, CSSProperties> = {
     borderRadius: "6px",
     padding: "14px",
     fontSize: "12px",
+    lineHeight: 1.5,
     marginTop: "15px",
   },
   resultGrid: {
@@ -524,8 +919,6 @@ const styles: Record<string, CSSProperties> = {
     width: "100%",
     marginTop: "18px",
     padding: "17px",
-    background: "#B4FF00",
-    color: "#111",
     border: "2px solid #111",
     borderRadius: "7px",
     fontSize: "10px",
