@@ -88,8 +88,7 @@ export default function CustomerStampManagement({
 
       const result = await response.json();
 
-      // If the API returned individual results, refresh every
-      // successfully updated customer's displayed balance,
+      // Refresh every successfully updated customer's displayed balance,
       // even when other customers in the campaign failed.
       if (Array.isArray(result.results)) {
         for (const item of result.results) {
@@ -175,7 +174,7 @@ export default function CustomerStampManagement({
         <div style={styles.memberCount}>
           <div>
             <span style={styles.countLabel}>
-              REGISTERED LOYALTY MEMBERS
+              MEMBERS INCLUDED IN THIS CAMPAIGN
             </span>
 
             <div style={styles.count}>
@@ -184,7 +183,7 @@ export default function CustomerStampManagement({
           </div>
 
           <div style={styles.countDescription}>
-            Every member with an active loyalty membership
+            Every registered loyalty member included in this campaign
             will receive the bonus stamps.
           </div>
         </div>
@@ -209,7 +208,7 @@ export default function CustomerStampManagement({
                 setMessage("");
                 setSummary(null);
               }}
-              style={styles.input}
+              style={styles.selectInput}
             >
               <option value="3">3 stamps</option>
               <option value="6">6 stamps</option>
@@ -446,6 +445,22 @@ const styles: Record<string, CSSProperties> = {
     borderRadius: "6px",
     fontSize: "13px",
     outlineColor: "#45e017",
+  },
+  selectInput: {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "14px 48px 14px 14px",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    fontSize: "13px",
+    outlineColor: "#45e017",
+    cursor: "pointer",
+    appearance: "none",
+    backgroundColor: "#fff",
+    backgroundImage:
+      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "right 17px center",
   },
   fieldNote: {
     color: "#888",
