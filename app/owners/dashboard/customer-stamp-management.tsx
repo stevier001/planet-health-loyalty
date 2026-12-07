@@ -173,14 +173,11 @@ export default function CustomerStampManagement({
       <div style={styles.panel}>
         <div style={styles.memberCount}>
           <div>
+            <div>
             <span style={styles.countLabel}>
-              MEMBERS INCLUDED IN THIS CAMPAIGN
+            MEMBERS INCLUDED IN THIS CAMPAIGN
             </span>
-
-            <div style={styles.count}>
-              {loyaltyMembers.length.toLocaleString("en-GB")}
             </div>
-          </div>
 
           <div style={styles.countDescription}>
             Every registered loyalty member included in this campaign
