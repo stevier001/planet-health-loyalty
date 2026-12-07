@@ -1,3 +1,4 @@
+
 import * as crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyOwnerSession } from "../../../lib/owners-auth";
@@ -400,10 +401,12 @@ export async function POST(request: NextRequest) {
       return jsonError("Reason must be 500 characters or fewer");
     }
 
-    const accessToken = await getShopifyAccessToken();
-
     // BULK STAMP CAMPAIGN
     if (body.action === "bulk_add") {
+      if (![3, 6].includes(amount)) {
+        return jsonError("Owner additions must be either 3 or 6 stamps.");
+      }
+
       const customerIds = body.customerIds;
 
       if (
@@ -423,6 +426,7 @@ export async function POST(request: NextRequest) {
         return jsonError("Duplicate customers were included.");
       }
 
+      const accessToken = await getShopifyAccessToken();
       const campaignId = crypto.randomUUID();
       const campaignAt = new Date().toISOString();
 
@@ -502,7 +506,7 @@ export async function POST(request: NextRequest) {
         results,
         message:
           failed === 0
-            ? `Campaign complete. ${succeeded} customers received ${amount} bonus stamp${amount === 1 ? "" : "s"}.`
+            ? `Campaign complete. ${succeeded} customers received ${amount} bonus stamps.`
             : `Campaign partially completed. ${succeeded} succeeded and ${failed} failed. Check the results before retrying.`,
       });
     }
@@ -518,6 +522,12 @@ export async function POST(request: NextRequest) {
     if (adjustment !== "add" && adjustment !== "deduct") {
       return jsonError("Invalid adjustment type");
     }
+
+    if (adjustment === "add" && ![3, 6].includes(amount)) {
+      return jsonError("Owner additions must be either 3 or 6 stamps.");
+    }
+
+    const accessToken = await getShopifyAccessToken();
 
     const currentStamps = await getCustomerStamps(
       customerId,
