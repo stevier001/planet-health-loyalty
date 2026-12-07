@@ -9,6 +9,11 @@ type Customer = {
   lastName: string;
   email: string;
   stamps: number;
+  allowance: number | null;
+  used: number | null;
+  available: number | null;
+  cardStamps: number;
+  needsMigration: boolean;
 };
 
 type WalletTransaction = {
@@ -37,6 +42,7 @@ export default function StaffPage() {
 
   const [searchLoading, setSearchLoading] = useState(false);
   const [stampLoading, setStampLoading] = useState(false);
+  const [useStampLoading, setUseStampLoading] = useState(false);
   const [redeemLoading, setRedeemLoading] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -341,7 +347,7 @@ export default function StaffPage() {
     await loadWallet(customer.id);
   }
 
-  // Add a loyalty stamp
+  // Add progress to the separate six-stamp reward card.
   async function addStamp() {
     if (!selected || stampLoading) return;
 
@@ -371,7 +377,7 @@ export default function StaffPage() {
 
       const updatedCustomer = {
         ...selected,
-        stamps: data.stamps,
+        cardStamps: data.cardStamps ?? selected.cardStamps + 1,
       };
 
       setSelected(updatedCustomer);
@@ -392,12 +398,75 @@ export default function StaffPage() {
     }
   }
 
-  // Redeem a reward
-  async function redeemReward() {
-    if (!selected || redeemLoading || selected.stamps < 6) return;
+  // Use one stamp from the customer's allowance.
+  async function useStamp() {
+    if (
+      !selected ||
+      useStampLoading ||
+      selected.needsMigration ||
+      selected.available === null ||
+      selected.available < 1
+    ) return;
 
     const confirmed = window.confirm(
-      "Are you sure you want to redeem this customer's reward?"
+      "Use 1 stamp from this customer's available allowance?"
+    );
+
+    if (!confirmed) return;
+
+    setUseStampLoading(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch("/api/use-stamp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ customerId: selected.id }),
+      });
+
+      const data = await response.json();
+
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setError("Your staff session has expired. Please log in again.");
+        return;
+      }
+
+      if (!response.ok || !data.success) {
+        setError(data.message || "Unable to use stamp.");
+        return;
+      }
+
+      const updatedCustomer = {
+        ...selected,
+        allowance: data.allowance ?? selected.allowance,
+        used: data.used ?? selected.used,
+        available: data.available ?? selected.available,
+        stamps: data.available ?? selected.available ?? selected.stamps,
+      };
+
+      setSelected(updatedCustomer);
+      setCustomers((current) =>
+        current.map((customer) =>
+          customer.id === updatedCustomer.id ? updatedCustomer : customer
+        )
+      );
+
+      setMessage(data.message || "One stamp successfully used.");
+    } catch {
+      setError("Unable to use stamp. Please try again.");
+    } finally {
+      setUseStampLoading(false);
+    }
+  }
+
+  // Redeem six stamps from the separate reward card.
+  async function redeemReward() {
+    if (!selected || redeemLoading || selected.cardStamps < 6) return;
+
+    const confirmed = window.confirm(
+      "Redeem this reward? Six reward-card stamps will be used. The customer's stamp allowance will not change."
     );
 
     if (!confirmed) return;
@@ -428,7 +497,7 @@ export default function StaffPage() {
 
       const updatedCustomer = {
         ...selected,
-        stamps: 0,
+        cardStamps: data.cardStamps ?? Math.max(0, selected.cardStamps - 6),
       };
 
       setSelected(updatedCustomer);
@@ -786,7 +855,9 @@ export default function StaffPage() {
                   </span>
 
                   <span style={styles.customerStamps}>
-                    {customer.stamps}/6
+                    {customer.needsMigration
+                      ? "MIGRATION REQUIRED"
+                      : `${customer.available} AVAILABLE`}
                   </span>
                 </button>
               ))}
@@ -797,23 +868,73 @@ export default function StaffPage() {
         {/* SELECTED CUSTOMER */}
         {selected && (
           <section style={styles.section}>
-            <div style={styles.eyebrow}>CUSTOMER LOYALTY CARD</div>
+            <div style={styles.eyebrow}>CUSTOMER LOYALTY</div>
             <h2 style={styles.sectionTitle}>
               {selected.firstName} {selected.lastName}
             </h2>
             <p style={styles.smallText}>{selected.email}</p>
 
             <div style={styles.stampCard}>
-              <div style={styles.eyebrow}>LOYALTY PROGRESS</div>
+              <div style={styles.eyebrow}>STAMP ALLOWANCE</div>
 
+              {selected.needsMigration ? (
+                <div style={styles.migrationNotice}>
+                  <strong>LOYALTY SETUP REQUIRED</strong>
+                  <p style={styles.smallText}>
+                    This customer's allowance has not been migrated yet.
+                    Do not use or adjust their allowance until an owner has
+                    completed the migration.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div style={styles.balanceGrid}>
+                    <div style={styles.balanceTile}>
+                      <small style={{ color: "#777777", fontSize: 9, fontWeight: 800 }}>ALLOWANCE</small>
+                      <strong style={{ fontSize: 25 }}>{selected.allowance}</strong>
+                    </div>
+                    <div style={styles.balanceTile}>
+                      <small style={{ color: "#777777", fontSize: 9, fontWeight: 800 }}>USED</small>
+                      <strong style={{ fontSize: 25 }}>{selected.used}</strong>
+                    </div>
+                    <div style={styles.balanceTile}>
+                      <small style={{ color: "#777777", fontSize: 9, fontWeight: 800 }}>AVAILABLE</small>
+                      <strong style={{ fontSize: 25 }}>{selected.available}</strong>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    style={styles.useStampButton}
+                    onClick={useStamp}
+                    disabled={
+                      useStampLoading ||
+                      selected.available === null ||
+                      selected.available < 1
+                    }
+                  >
+                    {useStampLoading ? "PROCESSING..." : "USE 1 STAMP"}
+                  </button>
+
+                  {selected.available === 0 && (
+                    <p style={styles.smallText}>
+                      No stamps are currently available in this allowance.
+                    </p>
+                  )}
+                </>
+              )}
+
+              <div style={styles.rewardDivider} />
+
+              <div style={styles.eyebrow}>SIX-STAMP REWARD CARD</div>
               <div style={styles.stampCount}>
-                {selected.stamps} / 6
+                {selected.cardStamps} / 6
               </div>
 
               <p style={styles.smallText}>
-                {selected.stamps >= 6
-                  ? "Reward unlocked."
-                  : `${6 - selected.stamps} more stamps until a reward.`}
+                {selected.cardStamps >= 6
+                  ? `${Math.floor(selected.cardStamps / 6)} reward${Math.floor(selected.cardStamps / 6) === 1 ? "" : "s"} available to redeem.`
+                  : `${6 - selected.cardStamps} more reward-card stamps until a reward.`}
               </p>
 
               <div style={styles.stampGrid}>
@@ -822,12 +943,12 @@ export default function StaffPage() {
                     key={index}
                     style={{
                       ...styles.stampCircle,
-                      ...(index < selected.stamps
+                      ...(index < Math.min(selected.cardStamps, 6)
                         ? styles.stampCircleActive
                         : {}),
                     }}
                   >
-                    {index < selected.stamps ? "✓" : index + 1}
+                    {index < Math.min(selected.cardStamps, 6) ? "✓" : index + 1}
                   </div>
                 ))}
               </div>
@@ -837,7 +958,7 @@ export default function StaffPage() {
                   type="button"
                   style={styles.actionButton}
                   onClick={addStamp}
-                  disabled={stampLoading || selected.stamps >= 6}
+                  disabled={stampLoading}
                 >
                   {stampLoading ? "ADDING..." : "ADD STAMP +"}
                 </button>
@@ -846,7 +967,7 @@ export default function StaffPage() {
                   type="button"
                   style={styles.actionButton}
                   onClick={redeemReward}
-                  disabled={redeemLoading || selected.stamps < 6}
+                  disabled={redeemLoading || selected.cardStamps < 6}
                 >
                   {redeemLoading ? "REDEEMING..." : "REDEEM REWARD"}
                 </button>
@@ -1221,6 +1342,49 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 14,
     padding: 18,
     marginTop: 18,
+  },
+  balanceGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: 8,
+    margin: "16px 0",
+  },
+  balanceTile: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 6,
+    padding: "13px 10px",
+    background: "#FFFFFF",
+    border: "1px solid #E0DAD3",
+    borderRadius: 10,
+  },
+  migrationNotice: {
+    padding: 14,
+    background: "#FFF7E6",
+    border: "1px solid #F2D49A",
+    borderRadius: 10,
+    color: "#805500",
+    fontSize: 12,
+    lineHeight: 1.5,
+  },
+  useStampButton: {
+    display: "block",
+    width: "100%",
+    background: "#111111",
+    color: "#FFFFFF",
+    border: "none",
+    borderRadius: 9,
+    padding: "15px",
+    fontSize: 11,
+    fontWeight: 900,
+    letterSpacing: 1,
+    cursor: "pointer",
+    marginTop: 8,
+  },
+  rewardDivider: {
+    height: 1,
+    background: "#E0DAD3",
+    margin: "22px 0",
   },
   stampCount: {
     fontSize: 42,
