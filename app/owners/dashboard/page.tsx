@@ -386,14 +386,40 @@ export default function OwnersDashboard() {
 
   const totalCustomers = data.totalLoyaltyMembers;
 
-  const totalStamps = loyaltyCustomers.reduce(
-    (total, customer) => total + customer.stamps,
-    0
-  );
+  const totalAllowance = loyaltyCustomers.reduce(
+  (total, customer) =>
+    total + (typeof customer.allowance === "number" ? customer.allowance : 0),
+  0
+);
 
-  const rewardsUnlocked = loyaltyCustomers.filter(
-    (customer) => customer.stamps >= 6
-  ).length;
+const totalUsed = loyaltyCustomers.reduce(
+  (total, customer) =>
+    total + (typeof customer.used === "number" ? customer.used : 0),
+  0
+);
+
+const totalAvailable = loyaltyCustomers.reduce(
+  (total, customer) =>
+    total + (typeof customer.available === "number" ? customer.available : 0),
+  0
+);
+
+const totalCardStamps = loyaltyCustomers.reduce(
+  (total, customer) =>
+    total + (typeof customer.cardStamps === "number" ? customer.cardStamps : 0),
+  0
+);
+
+const rewardsUnlocked = loyaltyCustomers.filter(
+  (customer) =>
+    typeof customer.cardStamps === "number" &&
+    customer.cardStamps >= 6
+).length;
+
+const customersNeedingMigration = loyaltyCustomers.filter(
+  (customer) =>
+    customer.needsMigration || customer.cardStampsNeedsMigration
+).length;
 
   const recentStamps = data.activity.filter(
     (item) => item.event_type === "stamp_awarded"
