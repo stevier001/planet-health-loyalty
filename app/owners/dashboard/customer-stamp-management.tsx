@@ -39,7 +39,6 @@ export default function CustomerStampManagement({
   );
 
   const stampAmount = Number(amount);
-
   const validAmount = [3, 6].includes(stampAmount);
 
   async function applyCampaign() {
@@ -56,8 +55,7 @@ export default function CustomerStampManagement({
     const confirmed = window.confirm(
       `BULK STAMP CAMPAIGN\n\n` +
       `You are about to add ${stampAmount} bonus ` +
-      `stamp${stampAmount === 1 ? "" : "s"} to EVERY registered ` +
-      `Planet Health loyalty member.\n\n` +
+      `stamps to EVERY registered Planet Health loyalty member.\n\n` +
       `Customers affected: ${loyaltyMembers.length}\n\n` +
       `This will be added to their existing stamp balances. ` +
       `Balances can exceed six stamps.\n\n` +
@@ -88,8 +86,6 @@ export default function CustomerStampManagement({
 
       const result = await response.json();
 
-      // Refresh every successfully updated customer's displayed balance,
-      // even when other customers in the campaign failed.
       if (Array.isArray(result.results)) {
         for (const item of result.results) {
           const customerId = item.customerId || item.customer_id;
@@ -116,11 +112,7 @@ export default function CustomerStampManagement({
       const failed = Number(result.failed) || 0;
       const total = Number(result.totalCustomers) || loyaltyMembers.length;
 
-      setSummary({
-        succeeded,
-        failed,
-        total,
-      });
+      setSummary({ succeeded, failed, total });
 
       setMessage(
         result.message || "Bulk stamp campaign completed."
@@ -173,15 +165,14 @@ export default function CustomerStampManagement({
       <div style={styles.panel}>
         <div style={styles.memberCount}>
           <div>
-            <div>
             <span style={styles.countLabel}>
-            MEMBERS INCLUDED IN THIS CAMPAIGN
+              MEMBERS INCLUDED IN THIS CAMPAIGN
             </span>
-            </div>
+          </div>
 
           <div style={styles.countDescription}>
-            Every registered loyalty member included in this campaign
-            will receive the bonus stamps.
+            Every registered loyalty member included in this
+            campaign will receive the bonus stamps.
           </div>
         </div>
 
@@ -205,7 +196,7 @@ export default function CustomerStampManagement({
                 setMessage("");
                 setSummary(null);
               }}
-              style={styles.selectInput}
+              style={styles.select}
             >
               <option value="3">3 stamps</option>
               <option value="6">6 stamps</option>
@@ -403,12 +394,6 @@ const styles: Record<string, CSSProperties> = {
     fontWeight: 950,
     letterSpacing: "1px",
   },
-  count: {
-    fontSize: "42px",
-    fontWeight: 950,
-    marginTop: "5px",
-    color: "#111",
-  },
   countDescription: {
     color: "#777",
     fontSize: "11px",
@@ -443,21 +428,20 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "13px",
     outlineColor: "#45e017",
   },
-  selectInput: {
+  select: {
     width: "100%",
     boxSizing: "border-box",
-    padding: "14px 48px 14px 14px",
+    padding: "14px 44px 14px 14px",
     border: "1px solid #ccc",
     borderRadius: "6px",
     fontSize: "13px",
     outlineColor: "#45e017",
-    cursor: "pointer",
     appearance: "none",
     backgroundColor: "#fff",
     backgroundImage:
       "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
     backgroundRepeat: "no-repeat",
-    backgroundPosition: "right 17px center",
+    backgroundPosition: "right 16px center",
   },
   fieldNote: {
     color: "#888",
