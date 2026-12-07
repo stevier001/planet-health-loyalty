@@ -546,6 +546,20 @@ const customersNeedingMigration = loyaltyCustomers.filter(
               <StatCard
                 label="LOYALTY CUSTOMERS"
                 value={totalCustomers}
+                <StatCard
+                label="TOTAL STAMP ALLOWANCE"
+                value={totalAllowance}
+                />
+
+                <StatCard
+                label="ALLOWANCE STAMPS USED"
+                value={totalUsed}
+                />
+
+                <StatCard
+                label="ALLOWANCE STAMPS AVAILABLE"
+                value={totalAvailable}
+                />
               />
 
               <StatCard
