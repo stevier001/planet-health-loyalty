@@ -549,8 +549,8 @@ const customersNeedingMigration = loyaltyCustomers.filter(
               />
 
               <StatCard
-                label="STAMPS CURRENTLY HELD"
-                value={totalStamps}
+              label="REWARD CARD STAMPS"
+              value={totalCardStamps}
               />
 
               <StatCard
