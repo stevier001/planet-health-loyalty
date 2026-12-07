@@ -221,22 +221,20 @@ export default function MyPlanetPage() {
         </div>
 
         <div style={styles.stamps}>
-          {Array.from({ length: target }).map((_, index) => (
-            <div
-              key={index}
-              style={{
-                ...styles.stamp,
-                ...(index < stampsTowardNextReward
-                  ? styles.stampFilled
-                  : {}),
-              }}
-            >
-              {index < stampsTowardNextReward
-                ? "✓"
-                : index + 1}
-            </div>
-          ))}
-        </div>
+  {Array.from({ length: Math.max(target, stamps) }).map((_, index) => (
+    <div
+      key={index}
+      style={{
+        ...styles.stamp,
+        ...(index < stamps
+          ? styles.stampFilled
+          : {}),
+      }}
+    >
+      {index < stamps ? "✓" : index + 1}
+    </div>
+  ))}
+</div>
 
         <p style={styles.cardNote}>
           {availableRewards > 0 ? (
@@ -499,11 +497,11 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 900,
   },
   stamps: {
-    display: "grid",
-    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-    gap: "8px",
-    margin: "24px 0 15px",
-  },
+  display: "grid",
+  gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+  gap: "8px",
+  margin: "24px 0 15px",
+},
   stamp: {
     aspectRatio: "1",
     border: "2px dashed #CFC7BE",
