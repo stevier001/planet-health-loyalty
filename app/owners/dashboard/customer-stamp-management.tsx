@@ -22,7 +22,7 @@ export default function CustomerStampManagement({
   customers,
   onUpdated,
 }: Props) {
-  const [amount, setAmount] = useState("1");
+  const [amount, setAmount] = useState("3");
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -40,10 +40,7 @@ export default function CustomerStampManagement({
 
   const stampAmount = Number(amount);
 
-  const validAmount =
-    Number.isSafeInteger(stampAmount) &&
-    stampAmount >= 1 &&
-    stampAmount <= 10000;
+  const validAmount = [3, 6].includes(stampAmount);
 
   async function applyCampaign() {
     if (loyaltyMembers.length === 0) {
@@ -52,7 +49,7 @@ export default function CustomerStampManagement({
     }
 
     if (!validAmount) {
-      setError("Please enter a valid number of bonus stamps.");
+      setError("Bonus stamps must be either 3 or 6.");
       return;
     }
 
@@ -203,12 +200,8 @@ export default function CustomerStampManagement({
               BONUS STAMPS PER CUSTOMER
             </label>
 
-            <input
+            <select
               id="bulk-stamp-amount"
-              type="number"
-              min="1"
-              max="10000"
-              step="1"
               value={amount}
               onChange={(event) => {
                 setAmount(event.target.value);
@@ -217,11 +210,14 @@ export default function CustomerStampManagement({
                 setSummary(null);
               }}
               style={styles.input}
-            />
+            >
+              <option value="3">3 stamps</option>
+              <option value="6">6 stamps</option>
+            </select>
 
             <p style={styles.fieldNote}>
-              This number will be added to each member's
-              existing stamp balance.
+              Choose either 3 or 6 bonus stamps per member.
+              This is added to each member's existing stamp balance.
             </p>
           </div>
 
@@ -275,8 +271,8 @@ export default function CustomerStampManagement({
         <div style={styles.info}>
           <strong>No six-stamp ceiling.</strong>{" "}
           Bonus stamps are added to existing balances. For example,
-          a customer with 6 stamps who receives 2 bonus stamps
-          will have 8 stamps.
+          a customer with 6 stamps who receives 3 bonus stamps
+          will have 9 stamps.
         </div>
 
         {error && (
