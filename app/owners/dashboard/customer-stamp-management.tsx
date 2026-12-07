@@ -40,6 +40,7 @@ export default function CustomerStampManagement({
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [summary, setSummary] = useState<ResultSummary | null>(null);
 
   const loyaltyMembers = useMemo(
@@ -52,13 +53,11 @@ export default function CustomerStampManagement({
 
     if (!query) return loyaltyMembers;
 
-    return loyaltyMembers.filter((customer) => {
-      return (
-        customer.name.toLowerCase().includes(query) ||
-        customer.email.toLowerCase().includes(query) ||
-        customer.id.toLowerCase().includes(query)
-      );
-    });
+    return loyaltyMembers.filter((customer) =>
+      customer.name.toLowerCase().includes(query) ||
+      customer.email.toLowerCase().includes(query) ||
+      customer.id.toLowerCase().includes(query)
+    );
   }, [loyaltyMembers, search]);
 
   const selectedCustomer = loyaltyMembers.find(
@@ -72,7 +71,18 @@ export default function CustomerStampManagement({
   function clearFeedback() {
     setError("");
     setMessage("");
+    setWarning("");
     setSummary(null);
+  }
+
+  async function readResponse(response: Response) {
+    const result = await response.json().catch(() => null);
+
+    if (!result || typeof result !== "object") {
+      throw new Error("The server returned an invalid response.");
+    }
+
+    return result;
   }
 
   async function applyAdjustment() {
@@ -85,6 +95,11 @@ export default function CustomerStampManagement({
 
     if (!reason.trim()) {
       setError("Please enter a reason for this adjustment.");
+      return;
+    }
+
+    if (reason.trim().length > 500) {
+      setError("The reason must be 500 characters or fewer.");
       return;
     }
 
@@ -110,9 +125,9 @@ export default function CustomerStampManagement({
         (
           adjustment === "add"
             ? "This will add stamps to each member's existing balance."
-            : "Customers without enough stamps will be skipped. Their balances will not go below zero."
+            : "Customers without enough stamps will fail individually. Their balances will not go below zero."
         ) +
-        `\n\nAre you sure you want to continue?`
+        "\n\nAre you sure you want to continue?"
       );
 
       if (!confirmed) return;
@@ -123,26 +138,24 @@ export default function CustomerStampManagement({
 
     const currentStamps = selectedCustomer!.stamps;
 
-    if (
-      adjustment === "deduct" &&
-      currentStamps < stampAmount
-    ) {
+    if (adjustment === "deduct" && currentStamps < stampAmount) {
       setError(
         `This customer currently has ${currentStamps} stamps. They cannot have ${stampAmount} deducted.`
       );
       return;
     }
 
+    const newBalance =
+      adjustment === "add"
+        ? currentStamps + stampAmount
+        : currentStamps - stampAmount;
+
     const confirmed = window.confirm(
       `INDIVIDUAL STAMP ADJUSTMENT\n\n` +
       `Customer: ${selectedCustomer!.name}\n` +
       `Current balance: ${currentStamps}\n` +
       `Action: ${adjustment.toUpperCase()} ${stampAmount} stamps\n` +
-      `New balance: ${
-        adjustment === "add"
-          ? currentStamps + stampAmount
-          : currentStamps - stampAmount
-      }\n` +
+      `New balance: ${newBalance}\n` +
       `Reason: ${reason.trim()}\n\n` +
       `Confirm this adjustment?`
     );
@@ -172,7 +185,7 @@ export default function CustomerStampManagement({
         cache: "no-store",
       });
 
-      const result = await response.json();
+      const result = await readResponse(response);
 
       if (!response.ok || result.success !== true) {
         throw new Error(
@@ -197,6 +210,12 @@ export default function CustomerStampManagement({
         failed: 0,
         total: 1,
       });
+
+      if (result.auditLogged === false) {
+        setWarning(
+          "The stamp balance was updated, but the activity history entry could not be saved. Please check the Supabase loyalty_activity table."
+        );
+      }
 
       setReason("");
     } catch (err) {
@@ -230,12 +249,12 @@ export default function CustomerStampManagement({
         cache: "no-store",
       });
 
-      const result = await response.json();
+      const result = await readResponse(response);
 
       if (Array.isArray(result.results)) {
         for (const item of result.results) {
-          const customerId = item.customerId || item.customer_id;
-          const newBalance = Number(item.stamps ?? item.newStamps);
+          const customerId = item.customerId;
+          const newBalance = Number(item.stamps);
 
           if (
             item.success === true &&
@@ -256,8 +275,7 @@ export default function CustomerStampManagement({
 
       const succeeded = Number(result.succeeded) || 0;
       const failed = Number(result.failed) || 0;
-      const total =
-        Number(result.totalCustomers) || loyaltyMembers.length;
+      const total = Number(result.totalCustomers) || loyaltyMembers.length;
 
       setSummary({ succeeded, failed, total });
 
@@ -265,13 +283,26 @@ export default function CustomerStampManagement({
         result.message || "Bulk stamp adjustment completed."
       );
 
-      if (failed > 0) {
-        setError(
-          "Some customers could not be updated. Successful changes have been refreshed. Check the results before trying again to avoid duplicate adjustments."
+      const auditFailures = Array.isArray(result.results)
+        ? result.results.filter(
+            (item: { success?: boolean; auditLogged?: boolean }) =>
+              item.success === true && item.auditLogged === false
+          ).length
+        : 0;
+
+      if (auditFailures > 0) {
+        setWarning(
+          `${auditFailures} successful balance updates could not be recorded in the activity history. Please check Supabase before considering the audit complete.`
         );
       }
 
-      if (failed === 0) {
+      if (failed > 0) {
+        setError(
+          `${failed} customers could not be updated. Successful changes have been refreshed. Do not repeat the bulk action without checking the results first.`
+        );
+      }
+
+      if (failed === 0 && auditFailures === 0) {
         setReason("");
       }
     } catch (err) {
@@ -289,23 +320,15 @@ export default function CustomerStampManagement({
     <section style={styles.section}>
       <div style={styles.header}>
         <div>
-          <p style={styles.eyebrow}>
-            CUSTOMER ACCOUNT CONTROL
-          </p>
-
-          <h2 style={styles.title}>
-            STAMP MANAGEMENT.
-          </h2>
-
+          <p style={styles.eyebrow}>CUSTOMER ACCOUNT CONTROL</p>
+          <h2 style={styles.title}>STAMP MANAGEMENT.</h2>
           <p style={styles.description}>
             Add or deduct loyalty stamps from an individual customer
             or make an adjustment across all registered loyalty members.
           </p>
         </div>
 
-        <div style={styles.headerBadge}>
-          STAMP CONTROL
-        </div>
+        <div style={styles.headerBadge}>STAMP CONTROL</div>
       </div>
 
       <div style={styles.panel}>
@@ -326,12 +349,8 @@ export default function CustomerStampManagement({
             style={styles.select}
             disabled={loading}
           >
-            <option value="individual">
-              Individual customer
-            </option>
-            <option value="bulk">
-              All loyalty members
-            </option>
+            <option value="individual">Individual customer</option>
+            <option value="bulk">All loyalty members</option>
           </select>
         </div>
 
@@ -368,20 +387,14 @@ export default function CustomerStampManagement({
                       type="button"
                       onClick={() => {
                         setSelectedCustomerId(customer.id);
-                        setSearch(
-                          `${customer.name} — ${customer.email}`
-                        );
+                        setSearch(`${customer.name} — ${customer.email}`);
                         clearFeedback();
                       }}
                       style={styles.searchResult}
                       disabled={loading}
                     >
-                      <span style={styles.resultName}>
-                        {customer.name}
-                      </span>
-                      <span style={styles.resultEmail}>
-                        {customer.email}
-                      </span>
+                      <span style={styles.resultName}>{customer.name}</span>
+                      <span style={styles.resultEmail}>{customer.email}</span>
                       <span style={styles.resultBalance}>
                         {customer.stamps} stamps
                       </span>
@@ -433,8 +446,7 @@ export default function CustomerStampManagement({
 
             <p style={styles.summaryDescription}>
               Every registered loyalty member will be included.
-              Customers who do not have enough stamps for a deduction
-              will be skipped individually.
+              Customers without enough stamps for a deduction will fail individually.
             </p>
           </div>
         )}
@@ -495,6 +507,7 @@ export default function CustomerStampManagement({
             onChange={(event) => {
               setReason(event.target.value);
               setError("");
+              setWarning("");
             }}
             maxLength={500}
             placeholder="e.g. Customer service gesture"
@@ -509,9 +522,7 @@ export default function CustomerStampManagement({
 
         <div style={styles.preview}>
           <div>
-            <span style={styles.previewLabel}>
-              ADJUSTMENT PREVIEW
-            </span>
+            <span style={styles.previewLabel}>ADJUSTMENT PREVIEW</span>
 
             <strong
               style={{
@@ -544,7 +555,7 @@ export default function CustomerStampManagement({
           <strong>Important:</strong>{" "}
           This changes the customer's current stamp balance only.
           It does not reset redeemed rewards, change redemption history,
-          or alter the reward definitions.
+          or alter reward definitions.
           {adjustment === "add" && (
             <> Added stamps are placed on top of the existing balance.</>
           )}
@@ -553,11 +564,8 @@ export default function CustomerStampManagement({
           )}
         </div>
 
-        {error && (
-          <div style={styles.error}>
-            {error}
-          </div>
-        )}
+        {error && <div style={styles.error}>{error}</div>}
+        {warning && <div style={styles.warning}>{warning}</div>}
 
         {message && (
           <div style={styles.success}>
@@ -569,12 +577,10 @@ export default function CustomerStampManagement({
                   <strong>{summary.succeeded}</strong>
                   <span>SUCCESSFUL</span>
                 </div>
-
                 <div>
                   <strong>{summary.failed}</strong>
                   <span>FAILED</span>
                 </div>
-
                 <div>
                   <strong>{summary.total}</strong>
                   <span>TOTAL</span>
@@ -591,31 +597,27 @@ export default function CustomerStampManagement({
             loading ||
             !validAmount ||
             !reason.trim() ||
-            (isBulk
-              ? loyaltyMembers.length === 0
-              : !selectedCustomer)
+            reason.trim().length > 500 ||
+            (isBulk ? loyaltyMembers.length === 0 : !selectedCustomer)
           }
           style={{
             ...styles.submitButton,
-            background:
-              adjustment === "add" ? "#B4FF00" : "#111",
+            background: adjustment === "add" ? "#B4FF00" : "#111",
             color: adjustment === "add" ? "#111" : "#fff",
             opacity:
               loading ||
               !validAmount ||
               !reason.trim() ||
-              (isBulk
-                ? loyaltyMembers.length === 0
-                : !selectedCustomer)
+              reason.trim().length > 500 ||
+              (isBulk ? loyaltyMembers.length === 0 : !selectedCustomer)
                 ? 0.5
                 : 1,
             cursor:
               loading ||
               !validAmount ||
               !reason.trim() ||
-              (isBulk
-                ? loyaltyMembers.length === 0
-                : !selectedCustomer)
+              reason.trim().length > 500 ||
+              (isBulk ? loyaltyMembers.length === 0 : !selectedCustomer)
                 ? "not-allowed"
                 : "pointer",
           }}
@@ -629,7 +631,7 @@ export default function CustomerStampManagement({
 
         <p style={styles.note}>
           Every successful adjustment updates the Shopify loyalty stamp
-          balance and creates an entry in the loyalty activity history.
+          balance and attempts to create an entry in the loyalty activity history.
         </p>
       </div>
     </section>
@@ -893,6 +895,16 @@ const styles: Record<string, CSSProperties> = {
     background: "#fff0f0",
     color: "#b00020",
     border: "1px solid #e0aaaa",
+    borderRadius: "6px",
+    padding: "12px",
+    fontSize: "12px",
+    lineHeight: 1.5,
+    marginTop: "15px",
+  },
+  warning: {
+    background: "#fff8e5",
+    color: "#805600",
+    border: "1px solid #ead28a",
     borderRadius: "6px",
     padding: "12px",
     fontSize: "12px",
