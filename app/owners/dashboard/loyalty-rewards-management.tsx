@@ -75,7 +75,7 @@ export default function LoyaltyRewardsManagement({
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
 
   const [adjustment, setAdjustment] = useState<Adjustment>("add");
-  const [amount, setAmount] = useState("1");
+  const [amount, setAmount] = useState("3");
   const [reason, setReason] = useState("");
 
   const [savingAdjustment, setSavingAdjustment] = useState(false);
@@ -192,6 +192,13 @@ export default function LoyaltyRewardsManagement({
     (customer) => customer.id === selectedCustomerId
   );
 
+  function changeAdjustment(nextAdjustment: Adjustment) {
+    setAdjustment(nextAdjustment);
+    setAmount(nextAdjustment === "add" ? "3" : "1");
+    setError("");
+    setMessage("");
+  }
+
   async function submitAdjustment() {
     if (!selectedCustomer) {
       setError("Please select a customer.");
@@ -209,12 +216,21 @@ export default function LoyaltyRewardsManagement({
 
     const adjustmentAmount = Number(amount);
 
-    if (
-      !Number.isInteger(adjustmentAmount) ||
-      adjustmentAmount < 1 ||
-      adjustmentAmount > 6
-    ) {
-      setError("Choose an adjustment between 1 and 6 stamps.");
+    const validAddition =
+      adjustment === "add" && [3, 6].includes(adjustmentAmount);
+
+    const validDeduction =
+      adjustment === "deduct" &&
+      Number.isInteger(adjustmentAmount) &&
+      adjustmentAmount >= 1 &&
+      adjustmentAmount <= 6;
+
+    if (!validAddition && !validDeduction) {
+      setError(
+        adjustment === "add"
+          ? "You can only add 3 or 6 stamps."
+          : "You can deduct between 1 and 6 stamps."
+      );
       return;
     }
 
@@ -252,7 +268,7 @@ export default function LoyaltyRewardsManagement({
       onStampsUpdated(selectedCustomer.id, result.stamps);
 
       setMessage(
-        `${selectedCustomer.name}: ${result.previousStamps} → ${result.stamps} STAMPS. ${
+        `${selectedCustomer.name}: ${result.previousStamps} → ${result.stamps} TOTAL STAMPS. ${
           result.auditLogged
             ? "AUDIT RECORDED."
             : "WARNING: AUDIT LOGGING FAILED."
@@ -260,7 +276,7 @@ export default function LoyaltyRewardsManagement({
       );
 
       setReason("");
-      setAmount("1");
+      setAmount(adjustment === "add" ? "3" : "1");
     } catch (err) {
       setError(
         err instanceof Error
@@ -467,7 +483,7 @@ export default function LoyaltyRewardsManagement({
               </span>
 
               <strong style={{ color: LIME }}>
-                {customer.stamps} / 6
+                {customer.stamps} TOTAL
               </strong>
             </button>
           ))}
@@ -493,7 +509,7 @@ export default function LoyaltyRewardsManagement({
 
             <div style={styles.balance}>
               <strong>{selectedCustomer.stamps}</strong>
-              <span>/ 6 STAMPS</span>
+              <span>TOTAL STAMPS</span>
             </div>
           </div>
 
@@ -505,7 +521,7 @@ export default function LoyaltyRewardsManagement({
                 style={inputStyle}
                 value={adjustment}
                 onChange={(event) =>
-                  setAdjustment(event.target.value as Adjustment)
+                  changeAdjustment(event.target.value as Adjustment)
                 }
               >
                 <option value="add">Add stamps</option>
@@ -521,11 +537,13 @@ export default function LoyaltyRewardsManagement({
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
               >
-                {[1, 2, 3, 4, 5, 6].map((number) => (
-                  <option key={number} value={number}>
-                    {number} {number === 1 ? "stamp" : "stamps"}
-                  </option>
-                ))}
+                {(adjustment === "add" ? [3, 6] : [1, 2, 3, 4, 5, 6]).map(
+                  (number) => (
+                    <option key={number} value={number}>
+                      {number} {number === 1 ? "stamp" : "stamps"}
+                    </option>
+                  )
+                )}
               </select>
             </div>
           </div>
@@ -559,8 +577,8 @@ export default function LoyaltyRewardsManagement({
             {savingAdjustment
               ? "UPDATING CUSTOMER..."
               : adjustment === "add"
-                ? "ADD STAMPS"
-                : "DEDUCT STAMPS"}
+                ? `ADD ${amount} STAMPS`
+                : `DEDUCT ${amount} STAMPS`}
           </button>
 
           <p style={styles.auditNote}>
