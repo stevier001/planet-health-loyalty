@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 
 type Customer = {
   id: string;
@@ -28,7 +29,7 @@ type Props = {
 
 const LIME = "#B4FF00";
 
-const inputStyle: React.CSSProperties = {
+const inputStyle: CSSProperties = {
   width: "100%",
   boxSizing: "border-box",
   padding: "12px",
@@ -40,7 +41,13 @@ const inputStyle: React.CSSProperties = {
   outline: "none",
 };
 
-const buttonStyle: React.CSSProperties = {
+const selectStyle: CSSProperties = {
+  ...inputStyle,
+  padding: "12px 42px 12px 12px",
+  cursor: "pointer",
+};
+
+const buttonStyle: CSSProperties = {
   border: "none",
   borderRadius: "7px",
   padding: "12px 17px",
@@ -194,7 +201,7 @@ export default function LoyaltyRewardsManagement({
 
   function changeAdjustment(nextAdjustment: Adjustment) {
     setAdjustment(nextAdjustment);
-    setAmount(nextAdjustment === "add" ? "3" : "1");
+    setAmount("3");
     setError("");
     setMessage("");
   }
@@ -216,20 +223,20 @@ export default function LoyaltyRewardsManagement({
 
     const adjustmentAmount = Number(amount);
 
-    const validAddition =
-      adjustment === "add" && [3, 6].includes(adjustmentAmount);
+    const validAdjustment =
+      [3, 6].includes(adjustmentAmount);
 
-    const validDeduction =
+    if (!validAdjustment) {
+      setError("You can only add or deduct 3 or 6 stamps.");
+      return;
+    }
+
+    if (
       adjustment === "deduct" &&
-      Number.isInteger(adjustmentAmount) &&
-      adjustmentAmount >= 1 &&
-      adjustmentAmount <= 6;
-
-    if (!validAddition && !validDeduction) {
+      adjustmentAmount > selectedCustomer.stamps
+    ) {
       setError(
-        adjustment === "add"
-          ? "You can only add 3 or 6 stamps."
-          : "You can deduct between 1 and 6 stamps."
+        `This customer only has ${selectedCustomer.stamps} stamps. You cannot deduct ${adjustmentAmount}.`
       );
       return;
     }
@@ -276,7 +283,7 @@ export default function LoyaltyRewardsManagement({
       );
 
       setReason("");
-      setAmount(adjustment === "add" ? "3" : "1");
+      setAmount("3");
     } catch (err) {
       setError(
         err instanceof Error
@@ -518,7 +525,7 @@ export default function LoyaltyRewardsManagement({
               <label style={styles.label}>ADJUSTMENT</label>
 
               <select
-                style={inputStyle}
+                style={selectStyle}
                 value={adjustment}
                 onChange={(event) =>
                   changeAdjustment(event.target.value as Adjustment)
@@ -533,17 +540,12 @@ export default function LoyaltyRewardsManagement({
               <label style={styles.label}>NUMBER OF STAMPS</label>
 
               <select
-                style={inputStyle}
+                style={selectStyle}
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
               >
-                {(adjustment === "add" ? [3, 6] : [1, 2, 3, 4, 5, 6]).map(
-                  (number) => (
-                    <option key={number} value={number}>
-                      {number} {number === 1 ? "stamp" : "stamps"}
-                    </option>
-                  )
-                )}
+                <option value="3">3 stamps</option>
+                <option value="6">6 stamps</option>
               </select>
             </div>
           </div>
@@ -591,7 +593,7 @@ export default function LoyaltyRewardsManagement({
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
+const styles: Record<string, CSSProperties> = {
   section: {
     background: "#111",
     color: "#fff",
