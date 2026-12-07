@@ -12,6 +12,39 @@ function escapeShopifySearch(value: string): string {
     .trim();
 }
 
+function readCount(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    return null;
+  }
+
+  return parsed;
+}
+
+const CUSTOMER_FIELDS = `
+  id
+  firstName
+  lastName
+  email
+  allowance: metafield(namespace: "loyalty", key: "allowance") {
+    value
+  }
+  used: metafield(namespace: "loyalty", key: "used") {
+    value
+  }
+  stamps: metafield(namespace: "loyalty", key: "stamps") {
+    value
+  }
+  cardStamps: metafield(namespace: "loyalty", key: "card_stamps") {
+    value
+  }
+`;
+
 export async function GET(request: NextRequest) {
   try {
     if (!verifyStaffSession(request)) {
@@ -67,13 +100,7 @@ export async function GET(request: NextRequest) {
         query SearchCustomerById($id: ID!) {
           node(id: $id) {
             ... on Customer {
-              id
-              firstName
-              lastName
-              email
-              metafield(namespace: "loyalty", key: "stamps") {
-                value
-              }
+              ${CUSTOMER_FIELDS}
             }
           }
         }
@@ -112,13 +139,7 @@ export async function GET(request: NextRequest) {
         query SearchCustomers($query: String!) {
           customers(first: 10, query: $query) {
             nodes {
-              id
-              firstName
-              lastName
-              email
-              metafield(namespace: "loyalty", key: "stamps") {
-                value
-              }
+              ${CUSTOMER_FIELDS}
             }
           }
         }
@@ -146,7 +167,10 @@ export async function GET(request: NextRequest) {
     const result = await shopifyResponse.json();
 
     if (!shopifyResponse.ok || result.errors) {
-      console.error("Customer search Shopify error:", result.errors || result);
+      console.error(
+        "Customer search Shopify error:",
+        result.errors || result
+      );
       throw new Error("Customer search failed");
     }
 
@@ -159,20 +183,53 @@ export async function GET(request: NextRequest) {
     // Remove duplicate customers while preserving Shopify's results.
     const uniqueCustomers = Array.from(
       new Map(
-        foundCustomers.map((customer: any) => [customer.id, customer])
+        foundCustomers.map((customer: any) => [
+          customer.id,
+          customer,
+        ])
       ).values()
     );
 
-    const customers = uniqueCustomers.map((customer: any) => ({
-      id: customer.id,
-      firstName: customer.firstName || "",
-      lastName: customer.lastName || "",
-      email: customer.email || "",
-      stamps: Math.min(
-        6,
-        Math.max(0, Number(customer.metafield?.value || 0) || 0)
-      ),
-    }));
+    const customers = uniqueCustomers.map((customer: any) => {
+      const allowance = readCount(customer.allowance?.value);
+      const used = readCount(customer.used?.value);
+      const legacyStamps = readCount(customer.stamps?.value);
+      const cardStamps = readCount(
+        customer.cardStamps?.value
+      ) ?? 0;
+
+      const balanceIsValid =
+        allowance !== null &&
+        used !== null &&
+        [6, 9, 12].includes(allowance) &&
+        used <= allowance;
+
+      const available = balanceIsValid
+        ? allowance - used
+        : null;
+
+      return {
+        id: customer.id,
+        firstName: customer.firstName || "",
+        lastName: customer.lastName || "",
+        email: customer.email || "",
+
+        // New allowance system.
+        allowance: balanceIsValid ? allowance : null,
+        used: balanceIsValid ? used : null,
+        available,
+
+        // Separate six-stamp reward card.
+        cardStamps,
+
+        // Legacy compatibility field.
+        // This represents the available allowance balance,
+        // not reward-card progress.
+        stamps: available ?? legacyStamps,
+        
+        needsMigration: !balanceIsValid,
+      };
+    });
 
     return NextResponse.json({
       success: true,
