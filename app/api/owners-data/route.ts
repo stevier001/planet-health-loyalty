@@ -11,15 +11,12 @@ type ShopifyCustomer = {
   firstName: string | null;
   lastName: string | null;
   email: string | null;
-  metafield: {
-    value: string;
-  } | null;
-  loyaltyMemberMetafield: {
-    value: string;
-  } | null;
-  dateOfBirthMetafield: {
-    value: string;
-  } | null;
+  legacyStampsMetafield: { value: string } | null;
+  allowanceMetafield: { value: string } | null;
+  usedMetafield: { value: string } | null;
+  cardStampsMetafield: { value: string } | null;
+  loyaltyMemberMetafield: { value: string } | null;
+  dateOfBirthMetafield: { value: string } | null;
 };
 
 type ActivityRecord = {
@@ -30,21 +27,50 @@ type ActivityRecord = {
     stamps?: number;
     inferred?: boolean;
     source?: string;
+    [key: string]: unknown;
   };
 };
 
 type EventType =
   | "qr_scan"
   | "stamp_awarded"
+  | "stamp_used"
+  | "stamp_allowance_set_by_owner"
   | "reward_unlocked"
   | "reward_redeemed";
 
 const EVENT_TYPES: EventType[] = [
   "qr_scan",
   "stamp_awarded",
+  "stamp_used",
+  "stamp_allowance_set_by_owner",
   "reward_unlocked",
   "reward_redeemed",
 ];
+
+const VALID_ALLOWANCES = [6, 9, 12];
+
+function parseNonNegativeInteger(value: string | null | undefined) {
+  if (value == null || value.trim() === "") return null;
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    return null;
+  }
+
+  return parsed;
+}
+
+function getValidAllowance(value: string | null | undefined) {
+  const parsed = parseNonNegativeInteger(value);
+
+  if (parsed == null || !VALID_ALLOWANCES.includes(parsed)) {
+    return null;
+  }
+
+  return parsed;
+}
 
 function getMonday(date: Date) {
   const result = new Date(date);
@@ -120,6 +146,8 @@ function buildBuckets(
       label,
       qr_scan: 0,
       stamp_awarded: 0,
+      stamp_used: 0,
+      stamp_allowance_set_by_owner: 0,
       reward_unlocked: 0,
       reward_unlocked_inferred: 0,
       reward_redeemed: 0,
@@ -339,8 +367,7 @@ export async function GET(request: NextRequest) {
       "X-Shopify-Access-Token": tokenData.access_token,
     };
 
-    // Get every Shopify customer, including their display name,
-    // stamp balance, loyalty membership and date of birth.
+    // Retrieve customers and the separate loyalty metafields.
     const customers: ShopifyCustomer[] = [];
     let cursor: string | null = null;
     let hasNextPage = true;
@@ -361,18 +388,42 @@ export async function GET(request: NextRequest) {
                     firstName
                     lastName
                     email
-                    metafield(
+
+                    legacyStampsMetafield: metafield(
                       namespace: "loyalty"
                       key: "stamps"
                     ) {
                       value
                     }
+
+                    allowanceMetafield: metafield(
+                      namespace: "loyalty"
+                      key: "allowance"
+                    ) {
+                      value
+                    }
+
+                    usedMetafield: metafield(
+                      namespace: "loyalty"
+                      key: "used"
+                    ) {
+                      value
+                    }
+
+                    cardStampsMetafield: metafield(
+                      namespace: "loyalty"
+                      key: "card_stamps"
+                    ) {
+                      value
+                    }
+
                     loyaltyMemberMetafield: metafield(
                       namespace: "custom"
                       key: "loyalty_member"
                     ) {
                       value
                     }
+
                     dateOfBirthMetafield: metafield(
                       namespace: "custom"
                       key: "date_of_birth"
@@ -422,7 +473,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Prepare customer data for the dashboard.
+    // Prepare customer data without guessing missing historical values.
     const dashboardCustomers = customers.map((customer) => {
       const firstAndLastName = [
         customer.firstName,
@@ -437,16 +488,69 @@ export async function GET(request: NextRequest) {
         firstAndLastName ||
         "Unnamed customer";
 
+      const allowance = getValidAllowance(
+        customer.allowanceMetafield?.value
+      );
+
+      const used = parseNonNegativeInteger(
+        customer.usedMetafield?.value
+      );
+
+      const legacyStamps = parseNonNegativeInteger(
+        customer.legacyStampsMetafield?.value
+      );
+
+      const rawCardStamps = parseNonNegativeInteger(
+        customer.cardStampsMetafield?.value
+      );
+
+      const needsMigration =
+        allowance == null ||
+        used == null ||
+        (allowance != null &&
+          used != null &&
+          used > allowance);
+
+      const validAllowanceData = !needsMigration;
+
+      const available = validAllowanceData
+        ? allowance! - used!
+        : null;
+
+      const cardStampsNeedsMigration =
+        rawCardStamps == null;
+
+      // Do not infer six-stamp reward progress from the old
+      // loyalty.stamps balance. The two systems are separate.
+      const cardStamps = cardStampsNeedsMigration
+        ? null
+        : rawCardStamps;
+
       return {
         id: customer.id,
         name,
         email: customer.email || "",
-        stamps: Math.max(
-          0,
-          Number(customer.metafield?.value || 0) || 0
-        ),
+
+        // New allowance and usage model.
+        allowance: validAllowanceData ? allowance : null,
+        used: validAllowanceData ? used : null,
+        available,
+
+        // Separate six-stamp reward card.
+        cardStamps,
+        cardStampsNeedsMigration,
+
+        // Compatibility for older dashboard components.
+        // When allowance data is valid, stamps means available.
+        // Otherwise preserve the readable legacy value.
+        stamps: available ?? legacyStamps ?? 0,
+        legacyStamps,
+
+        needsMigration,
+
         loyaltyMember:
           customer.loyaltyMemberMetafield?.value === "true",
+
         dateOfBirth:
           customer.dateOfBirthMetafield?.value || null,
       };
@@ -456,6 +560,16 @@ export async function GET(request: NextRequest) {
     const totalLoyaltyMembers = dashboardCustomers.filter(
       (customer) => customer.loyaltyMember
     ).length;
+
+    const customersNeedingMigration =
+      dashboardCustomers.filter(
+        (customer) => customer.needsMigration
+      ).length;
+
+    const customersWithCardMigration =
+      dashboardCustomers.filter(
+        (customer) => customer.cardStampsNeedsMigration
+      ).length;
 
     const baseUrl = supabaseUrl.replace(/\/$/, "");
 
@@ -495,7 +609,7 @@ export async function GET(request: NextRequest) {
       select: "customer_id,event_type,created_at,metadata",
       created_at: `gte.${twelveMonthsAgo.toISOString()}`,
       event_type:
-        "in.(qr_scan,stamp_awarded,reward_unlocked,reward_redeemed)",
+        "in.(qr_scan,stamp_awarded,stamp_used,stamp_allowance_set_by_owner,reward_unlocked,reward_redeemed)",
       order: "created_at.asc",
     });
 
@@ -556,11 +670,21 @@ export async function GET(request: NextRequest) {
     };
 
     // Lifetime totals.
-    const [totalStampsAwarded, totalQrScans] =
-      await Promise.all([
-        getLifetimeCount(baseUrl, serviceKey, "stamp_awarded"),
-        getLifetimeCount(baseUrl, serviceKey, "qr_scan"),
-      ]);
+    const [
+      totalStampsAwarded,
+      totalQrScans,
+      totalStampUses,
+      totalAllowanceChanges,
+    ] = await Promise.all([
+      getLifetimeCount(baseUrl, serviceKey, "stamp_awarded"),
+      getLifetimeCount(baseUrl, serviceKey, "qr_scan"),
+      getLifetimeCount(baseUrl, serviceKey, "stamp_used"),
+      getLifetimeCount(
+        baseUrl,
+        serviceKey,
+        "stamp_allowance_set_by_owner"
+      ),
+    ]);
 
     // Match recent activity with Shopify customer details.
     const customerLookup = new Map(
@@ -584,9 +708,16 @@ export async function GET(request: NextRequest) {
       success: true,
       customers: dashboardCustomers,
       activity: dashboardActivity,
+
       totalLoyaltyMembers,
+      customersNeedingMigration,
+      customersWithCardMigration,
+
       totalStampsAwarded,
+      totalStampUses,
+      totalAllowanceChanges,
       totalQrScans,
+
       activitySummary,
       inferredRewardUnlocks: inferredActivity.inferredCount,
     });
