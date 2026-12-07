@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 const MAX_REWARD_STAMPS = 6;
 const MAX_BULK_CUSTOMERS = 500;
-const MAX_ADJUSTMENT = 10000;
 
 type Adjustment = "add" | "deduct";
 
@@ -111,12 +110,12 @@ function validCustomerId(value: unknown): value is string {
   );
 }
 
+// All owner stamp adjustments must be exactly 3 or 6.
 function validAmount(value: unknown): value is number {
   return (
     typeof value === "number" &&
     Number.isSafeInteger(value) &&
-    value >= 1 &&
-    value <= MAX_ADJUSTMENT
+    [3, 6].includes(value)
   );
 }
 
@@ -391,10 +390,9 @@ export async function POST(request: NextRequest) {
     const reason =
       typeof body.reason === "string" ? body.reason.trim() : "";
 
+    // Enforce the 3-or-6 rule for every owner stamp adjustment.
     if (!validAmount(amount)) {
-      return jsonError(
-        `Amount must be a whole number between 1 and ${MAX_ADJUSTMENT}.`
-      );
+      return jsonError("Amount must be either 3 or 6 stamps.");
     }
 
     if (reason.length > 500) {
@@ -403,10 +401,6 @@ export async function POST(request: NextRequest) {
 
     // BULK STAMP CAMPAIGN
     if (body.action === "bulk_add") {
-      if (![3, 6].includes(amount)) {
-        return jsonError("Owner additions must be either 3 or 6 stamps.");
-      }
-
       const customerIds = body.customerIds;
 
       if (
@@ -521,13 +515,6 @@ export async function POST(request: NextRequest) {
 
     if (adjustment !== "add" && adjustment !== "deduct") {
       return jsonError("Invalid adjustment type");
-    }
-
-    if (adjustment === "add" && ![3, 6].includes(amount)) {
-      return jsonError("Owner additions must be either 3 or 6 stamps.");
-    }
-    if (adjustment === "deduct" && ![3, 6].includes(amount)) {
-  return jsonError("Owner deductions must be either 3 or 6 stamps.");
     }
 
     const accessToken = await getShopifyAccessToken();
