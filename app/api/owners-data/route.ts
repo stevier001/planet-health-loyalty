@@ -534,13 +534,10 @@ export async function GET(request: NextRequest) {
         ? 0
         : parsedCardStamps;
 
-      // The selected allowance is also the reward-card target.
-      // A target of 6 unlocks on stamp 6.
-      // A target of 9 unlocks on stamp 9.
-      // A target of 12 unlocks on stamp 12.
-      const cardStampTarget = validAllowanceData
-        ? allowance
-        : null;
+      // The reward card always unlocks at six collected stamps.
+      // This is independent of the customer's stamp allowance,
+      // stamps used, and stamps available.
+      const cardStampTarget = 6;
 
       return {
         id: customer.id,
