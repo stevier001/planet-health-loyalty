@@ -473,7 +473,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Prepare customer data without guessing missing historical values.
+    // Prepare customer data.
+    // The owner's allowance setting controls the reward-card target.
     const dashboardCustomers = customers.map((customer) => {
       const firstAndLastName = [
         customer.firstName,
@@ -500,8 +501,15 @@ export async function GET(request: NextRequest) {
         customer.legacyStampsMetafield?.value
       );
 
-      const rawCardStamps = parseNonNegativeInteger(
-        customer.cardStampsMetafield?.value
+      const rawCardStampsValue =
+        customer.cardStampsMetafield?.value;
+
+      const cardStampsValueMissing =
+        rawCardStampsValue == null ||
+        rawCardStampsValue.trim() === "";
+
+      const parsedCardStamps = parseNonNegativeInteger(
+        rawCardStampsValue
       );
 
       const needsMigration =
@@ -517,32 +525,39 @@ export async function GET(request: NextRequest) {
         ? allowance! - used!
         : null;
 
+      // Missing card_stamps means zero collected stamps.
+      // Invalid existing values still require migration.
       const cardStampsNeedsMigration =
-        rawCardStamps == null;
+        !cardStampsValueMissing && parsedCardStamps == null;
 
-      // Do not infer six-stamp reward progress from the old
-      // loyalty.stamps balance. The two systems are separate.
-      const cardStamps = cardStampsNeedsMigration
-        ? null
-        : rawCardStamps;
+      const cardStamps = cardStampsValueMissing
+        ? 0
+        : parsedCardStamps;
+
+      // The selected allowance is also the reward-card target.
+      // A target of 6 unlocks on stamp 6.
+      // A target of 9 unlocks on stamp 9.
+      // A target of 12 unlocks on stamp 12.
+      const cardStampTarget = validAllowanceData
+        ? allowance
+        : null;
 
       return {
         id: customer.id,
         name,
         email: customer.email || "",
 
-        // New allowance and usage model.
+        // Allowance and usage model.
         allowance: validAllowanceData ? allowance : null,
         used: validAllowanceData ? used : null,
         available,
 
-        // Separate six-stamp reward card.
+        // Reward-card progress and target.
         cardStamps,
+        cardStampTarget,
         cardStampsNeedsMigration,
 
         // Compatibility for older dashboard components.
-        // When allowance data is valid, stamps means available.
-        // Otherwise preserve the readable legacy value.
         stamps: available ?? legacyStamps ?? 0,
         legacyStamps,
 
