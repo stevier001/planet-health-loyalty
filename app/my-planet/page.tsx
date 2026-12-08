@@ -47,6 +47,8 @@ type Dashboard = {
   };
 };
 
+const VALID_CARD_TARGETS = [6, 9, 12];
+
 export default function MyPlanetPage() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -152,25 +154,46 @@ export default function MyPlanetPage() {
   const wallet = data.wallet!;
 
   // STAMP ALLOWANCE
-  // This is separate from the six-stamp reward card.
+  // This remains separate from the reward-card progress.
 
   const allowance = loyalty.allowance;
   const used = loyalty.used;
   const available = loyalty.available;
   const needsMigration = loyalty.needsMigration;
 
-  // SIX-STAMP REWARD CARD
-  // This uses loyalty.cardStamps, never the allowance balance.
+  // DYNAMIC REWARD CARD
+  // The owner's selected target determines how many card stamps
+  // are needed to unlock each reward.
+  // Existing card progress is always preserved.
 
-  const target = 6;
+  const reportedTarget = Number(loyalty.target);
+  const allowanceTarget = Number(allowance);
+
+  const target = VALID_CARD_TARGETS.includes(reportedTarget)
+    ? reportedTarget
+    : VALID_CARD_TARGETS.includes(allowanceTarget)
+      ? allowanceTarget
+      : 6;
+
   const stamps = Math.max(
     0,
-    Math.floor(loyalty.cardStamps || 0)
+    Math.floor(Number(loyalty.cardStamps) || 0)
   );
 
   const availableRewards = Math.floor(stamps / target);
+
   const stampsTowardNextReward = stamps % target;
-  const stampsRemaining = target - stampsTowardNextReward;
+
+  const stampsRemaining =
+    target - stampsTowardNextReward;
+
+  // Show a completed card when the customer has reached an exact
+  // reward threshold. After their next stamp, the next card begins.
+
+  const displayedStamps =
+    stamps > 0 && stampsTowardNextReward === 0
+      ? target
+      : stampsTowardNextReward;
 
   const activeRewards = (loyalty.rewards || [])
     .filter(
@@ -262,7 +285,7 @@ export default function MyPlanetPage() {
         )}
       </section>
 
-      {/* SIX-STAMP REWARD CARD */}
+      {/* DYNAMIC LOYALTY REWARD CARD */}
 
       <section style={styles.card}>
         <div style={styles.cardTop}>
@@ -276,20 +299,27 @@ export default function MyPlanetPage() {
           </div>
 
           <span style={styles.stampCount}>
-            {stamps} / 6 STAMPS
+            {stamps} TOTAL STAMPS
           </span>
         </div>
 
-        <div style={styles.stamps}>
+        <div
+          style={{
+            ...styles.stamps,
+            gridTemplateColumns: `repeat(${target}, minmax(0, 1fr))`,
+          }}
+        >
           {Array.from({ length: target }).map((_, index) => (
             <div
               key={index}
               style={{
                 ...styles.stamp,
-                ...(index < stamps ? styles.stampFilled : {}),
+                ...(index < displayedStamps
+                  ? styles.stampFilled
+                  : {}),
               }}
             >
-              {index < stamps ? "✓" : index + 1}
+              {index < displayedStamps ? "✓" : index + 1}
             </div>
           ))}
         </div>
@@ -299,15 +329,24 @@ export default function MyPlanetPage() {
             <>
               {availableRewards}{" "}
               {availableRewards === 1 ? "reward" : "rewards"}{" "}
-              available.
+              unlocked.
+              {stampsTowardNextReward === 0
+                ? " Your next reward card is ready to begin."
+                : ` ${stampsRemaining} more ${
+                    stampsRemaining === 1 ? "stamp" : "stamps"
+                  } until your next reward.`}
             </>
           ) : (
             <>
               {stampsRemaining} more{" "}
               {stampsRemaining === 1 ? "stamp" : "stamps"}{" "}
-              until your next reward.
+              until your first reward.
             </>
           )}
+        </p>
+
+        <p style={styles.targetNote}>
+          Your reward unlocks every {target} stamps.
         </p>
       </section>
 
@@ -337,7 +376,9 @@ export default function MyPlanetPage() {
         ) : (
           <div style={styles.rewardList}>
             {activeRewards.map((reward) => {
-              const rewardThreshold = reward.stampNumber * target;
+              const rewardThreshold =
+                reward.stampNumber * target;
+
               const previousThreshold =
                 (reward.stampNumber - 1) * target;
 
@@ -587,13 +628,12 @@ const styles: Record<string, React.CSSProperties> = {
     gap: "10px",
   },
   stampCount: {
-    fontSize: "16px",
+    fontSize: "12px",
     fontWeight: 900,
     whiteSpace: "nowrap",
   },
   stamps: {
     display: "grid",
-    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
     gap: "8px",
     margin: "24px 0 15px",
   },
@@ -617,6 +657,11 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "13px",
     fontWeight: 600,
     lineHeight: 1.5,
+  },
+  targetNote: {
+    fontSize: "11px",
+    color: "#77716B",
+    margin: "8px 0 0",
   },
   rewardsSection: {
     marginBottom: "25px",
