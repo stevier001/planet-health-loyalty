@@ -103,15 +103,10 @@ const METRICS: {
   },
 ];
 
-const VALID_CARD_TARGETS = [6, 9, 12];
+const REWARD_CARD_TARGET = 6;
 
-function getCustomerCardTarget(customer: Customer): number | null {
-  const target = customer.cardStampTarget ?? customer.allowance;
-
-  return typeof target === "number" &&
-    VALID_CARD_TARGETS.includes(target)
-    ? target
-    : null;
+function getCustomerCardTarget(_customer: Customer): number {
+  return REWARD_CARD_TARGET;
 }
 
 export default function OwnersDashboard() {
