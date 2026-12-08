@@ -16,6 +16,7 @@ type LoyaltyState = {
   allowance: number;
   used: number;
   available: number;
+  cardStamps: number;
 };
 
 function jsonError(message: string, status = 400) {
@@ -125,6 +126,23 @@ function validAmount(value: unknown): value is number {
   );
 }
 
+function parseNonNegativeInteger(value: unknown, label: string) {
+  if (
+    value == null ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    throw new Error(`Customer has invalid ${label}.`);
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error(`Customer has invalid ${label}.`);
+  }
+
+  return parsed;
+}
+
 async function getCustomerLoyalty(
   customerId: string,
   accessToken: string
@@ -141,6 +159,9 @@ async function getCustomerLoyalty(
             value
           }
           stamps: metafield(namespace: "loyalty", key: "stamps") {
+            value
+          }
+          cardStamps: metafield(namespace: "loyalty", key: "card_stamps") {
             value
           }
         }
@@ -164,22 +185,42 @@ async function getCustomerLoyalty(
     );
   }
 
-  const allowance = Number(allowanceRaw);
-  const used = Number(usedRaw);
+  const allowance = parseNonNegativeInteger(
+    allowanceRaw,
+    "allowance"
+  );
+
+  const used = parseNonNegativeInteger(
+    usedRaw,
+    "used stamp count"
+  );
 
   if (
     !ALLOWED_ADJUSTMENTS.includes(allowance) ||
-    !Number.isSafeInteger(used) ||
-    used < 0 ||
     used > allowance
   ) {
     throw new Error("Customer has invalid loyalty allowance data.");
   }
 
+  // A missing or blank reward-card metafield means zero progress.
+  // An invalid non-empty value must be flagged, never silently reset.
+  const rawCardStamps = customer.cardStamps?.value;
+
+  const cardStamps =
+    rawCardStamps == null ||
+    (typeof rawCardStamps === "string" &&
+      rawCardStamps.trim() === "")
+      ? 0
+      : parseNonNegativeInteger(
+          rawCardStamps,
+          "reward card progress"
+        );
+
   return {
     allowance,
     used,
     available: allowance - used,
+    cardStamps,
   };
 }
 
@@ -262,36 +303,41 @@ async function recordActivity(
   eventType: string,
   metadata: Record<string, unknown>
 ) {
-  const { baseUrl, key } = getDatabaseSettings();
+  try {
+    const { baseUrl, key } = getDatabaseSettings();
 
-  const response = await fetch(
-    `${baseUrl}/rest/v1/loyalty_activity`,
-    {
-      method: "POST",
-      headers: {
-        ...databaseHeaders(key),
-        Prefer: "return=minimal",
-      },
-      body: JSON.stringify([
-        {
-          customer_id: customerId,
-          event_type: eventType,
-          metadata,
+    const response = await fetch(
+      `${baseUrl}/rest/v1/loyalty_activity`,
+      {
+        method: "POST",
+        headers: {
+          ...databaseHeaders(key),
+          Prefer: "return=minimal",
         },
-      ]),
-      cache: "no-store",
-    }
-  );
-
-  if (!response.ok) {
-    console.error(
-      "Loyalty activity logging failed:",
-      await response.text()
+        body: JSON.stringify([
+          {
+            customer_id: customerId,
+            event_type: eventType,
+            metadata,
+          },
+        ]),
+        cache: "no-store",
+      }
     );
+
+    if (!response.ok) {
+      console.error(
+        "Loyalty activity logging failed:",
+        await response.text()
+      );
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.error("Loyalty activity logging error:", error);
     return false;
   }
-
-  return true;
 }
 
 /**
@@ -443,6 +489,10 @@ export async function PATCH(request: NextRequest) {
  *
  * In both cases amount is the NEW TOTAL ALLOWANCE,
  * not an amount to add to or subtract from the old allowance.
+ *
+ * Reward-card progress is preserved when the target changes.
+ * If the new target means the customer has reached an additional
+ * reward threshold, a reward_unlocked activity event is recorded.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -504,9 +554,14 @@ export async function POST(request: NextRequest) {
       used?: number;
       available?: number;
       allowance?: number;
+      cardStamps?: number;
+      cardStampTarget?: number;
+      rewardUnlocked?: boolean;
+      newlyUnlockedRewards?: number;
       success: boolean;
       message?: string;
       auditLogged?: boolean;
+      rewardAuditLogged?: boolean;
     }> = [];
 
     // Process sequentially to avoid flooding Shopify.
@@ -523,6 +578,8 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        // Preserve the customer's existing reward-card progress.
+        // Only the allowance/target and separate available balance change.
         const available = await saveCustomerLoyalty(
           customerId,
           amount,
@@ -530,7 +587,25 @@ export async function POST(request: NextRequest) {
           accessToken
         );
 
-        const auditLogged = await recordActivity(
+        // Compare completed reward thresholds before and after
+        // the target change. This prevents repeat unlock events
+        // when the customer has not crossed a new threshold.
+        const previousRewardCount = Math.floor(
+          previous.cardStamps / previous.allowance
+        );
+
+        const newRewardCount = Math.floor(
+          previous.cardStamps / amount
+        );
+
+        const newlyUnlockedRewards = Math.max(
+          0,
+          newRewardCount - previousRewardCount
+        );
+
+        const rewardUnlocked = newlyUnlockedRewards > 0;
+
+        const allowanceAuditLogged = await recordActivity(
           customerId,
           "stamp_allowance_set_by_owner",
           {
@@ -544,10 +619,36 @@ export async function POST(request: NextRequest) {
             used: previous.used,
             previous_available: previous.available,
             new_available: available,
+            card_stamps: previous.cardStamps,
+            previous_card_stamp_target: previous.allowance,
+            new_card_stamp_target: amount,
             reason,
             adjusted_at: adjustedAt,
           }
         );
+
+        let rewardAuditLogged = true;
+
+        if (rewardUnlocked) {
+          rewardAuditLogged = await recordActivity(
+            customerId,
+            "reward_unlocked",
+            {
+              source: isBulk
+                ? "owners_bulk_adjustment"
+                : "owners_dashboard",
+              campaign_id: campaignId,
+              card_stamps: previous.cardStamps,
+              previous_card_stamp_target: previous.allowance,
+              card_stamp_target: amount,
+              newly_unlocked_rewards: newlyUnlockedRewards,
+              previous_reward_count: previousRewardCount,
+              new_reward_count: newRewardCount,
+              reason,
+              adjusted_at: adjustedAt,
+            }
+          );
+        }
 
         results.push({
           customerId,
@@ -555,8 +656,13 @@ export async function POST(request: NextRequest) {
           allowance: amount,
           used: previous.used,
           available,
+          cardStamps: previous.cardStamps,
+          cardStampTarget: amount,
+          rewardUnlocked,
+          newlyUnlockedRewards,
           success: true,
-          auditLogged,
+          auditLogged: allowanceAuditLogged,
+          rewardAuditLogged,
         });
       } catch (error) {
         results.push({
@@ -573,6 +679,11 @@ export async function POST(request: NextRequest) {
     const succeeded = results.filter((item) => item.success).length;
     const failed = results.length - succeeded;
 
+    const rewardsUnlocked = results.reduce(
+      (total, item) => total + (item.newlyUnlockedRewards || 0),
+      0
+    );
+
     return NextResponse.json({
       success: failed === 0,
       campaignId,
@@ -580,10 +691,11 @@ export async function POST(request: NextRequest) {
       totalCustomers: results.length,
       succeeded,
       failed,
+      rewardsUnlocked,
       results,
       message:
         failed === 0
-          ? `Complete. ${succeeded} customer(s) now have an allowance of ${amount} stamps. Used stamps have been preserved.`
+          ? `Complete. ${succeeded} customer(s) now have an allowance of ${amount} stamps. Existing reward-card progress and used stamps have been preserved.${rewardsUnlocked > 0 ? ` ${rewardsUnlocked} additional reward(s) unlocked.` : ""}`
           : `Partially completed. ${succeeded} succeeded and ${failed} failed. Check the results before retrying.`,
     });
   } catch (error) {
