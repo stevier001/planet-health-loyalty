@@ -1,4 +1,3 @@
-
 "use client";
 import SpinWheelManagement from "./spin-wheel-management";
 import LoyaltyRewardsManagement from "./loyalty-rewards-management";
@@ -215,7 +214,7 @@ export default function OwnersDashboard() {
     }));
   }
 
-  // Update allowance and reward-card target immediately after an owner adjustment.
+  // Update allowance values without changing reward-card stamps.
   function updateCustomerStamps(
     customerId: string,
     available: number,
@@ -231,12 +230,29 @@ export default function OwnersDashboard() {
               stamps: available,
               available,
               ...(allowance !== undefined
-                ? {
-                    allowance,
-                    cardStampTarget: allowance,
-                  }
+                ? { allowance }
                 : {}),
               ...(used !== undefined ? { used } : {}),
+            }
+          : customer
+      ),
+    }));
+  }
+
+  // Update reward-card stamps without changing allowance or used stamps.
+  function updateCustomerCardStamps(
+    customerId: string,
+    cardStamps: number
+  ) {
+    setData((current) => ({
+      ...current,
+      customers: current.customers.map((customer) =>
+        customer.id === customerId
+          ? {
+              ...customer,
+              cardStamps,
+              cardStampTarget: REWARD_CARD_TARGET,
+              cardStampsNeedsMigration: false,
             }
           : customer
       ),
@@ -504,8 +520,7 @@ export default function OwnersDashboard() {
 
     return styles.active;
   }
-
-  return (
+    return (
     <main style={styles.page}>
       <div style={styles.container}>
         <header style={styles.header}>
@@ -732,6 +747,7 @@ export default function OwnersDashboard() {
             <CustomerStampManagement
               customers={loyaltyCustomers}
               onUpdated={updateCustomerStamps}
+              onCardStampsUpdated={updateCustomerCardStamps}
             />
 
             {/* LOYALTY & REWARDS MANAGEMENT */}
@@ -981,8 +997,7 @@ function ActivityChart({
           {values.reduce((sum, value) => sum + value, 0)}
         </div>
       </div>
-
-      <div style={styles.chartScroller}>
+            <div style={styles.chartScroller}>
         <svg
           viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           width="100%"
