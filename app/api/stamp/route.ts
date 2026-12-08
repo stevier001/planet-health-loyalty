@@ -13,6 +13,7 @@ const ALLOWED_LOCATIONS = [
 ];
 
 const VALID_ALLOWANCES = [6, 9, 12];
+const REWARD_CARD_TARGET = 6;
 
 function getDatabaseSettings() {
   const url = process.env.SUPABASE_URL;
@@ -315,7 +316,7 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to retrieve customer");
     }
 
-    // Do not guess or migrate an old balance here.
+    // The allowance balance is separate from the reward card.
     if (
       customer.allowance?.value == null ||
       customer.used?.value == null
@@ -349,8 +350,9 @@ export async function POST(request: NextRequest) {
 
     const available = allowance - used;
 
-    // The owner's selected allowance is the reward-card target.
-    const cardStampTarget = allowance;
+    // The reward card is ALWAYS fixed at six stamps.
+    // It is independent of the customer's 6, 9 or 12 allowance.
+    const cardStampTarget = REWARD_CARD_TARGET;
 
     // Missing reward-card progress means zero collected stamps.
     // Invalid existing values are rejected, never silently reset.
@@ -372,6 +374,7 @@ export async function POST(request: NextRequest) {
 
     // Save reward-card progress and keep the existing
     // compatibility stamps balance in sync.
+    // Allowance and used counts are not changed by this operation.
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -432,8 +435,7 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to save customer stamp");
     }
 
-    // Detect a newly unlocked reward using the selected target,
-    // rather than a hardcoded six-stamp threshold.
+    // Detect a newly unlocked reward at each six-stamp milestone.
     const events = ["stamp_awarded"];
 
     const previousRewardCount = Math.floor(
