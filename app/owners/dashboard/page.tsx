@@ -20,6 +20,7 @@ type Customer = {
   used: number | null;
   available: number | null;
   cardStamps: number | null;
+  cardStampTarget: number | null;
   needsMigration: boolean;
   cardStampsNeedsMigration: boolean;
   legacyStamps: number | null;
@@ -93,7 +94,7 @@ const METRICS: {
   {
     key: "reward_unlocked",
     label: "REWARDS UNLOCKED",
-    description: "Customers reaching six stamps",
+    description: "Customers reaching their selected reward-card target",
   },
   {
     key: "reward_redeemed",
@@ -101,6 +102,17 @@ const METRICS: {
     description: "Rewards confirmed as redeemed by staff",
   },
 ];
+
+const VALID_CARD_TARGETS = [6, 9, 12];
+
+function getCustomerCardTarget(customer: Customer): number | null {
+  const target = customer.cardStampTarget ?? customer.allowance;
+
+  return typeof target === "number" &&
+    VALID_CARD_TARGETS.includes(target)
+    ? target
+    : null;
+}
 
 export default function OwnersDashboard() {
   const [data, setData] = useState<DashboardData>({
@@ -208,7 +220,7 @@ export default function OwnersDashboard() {
     }));
   }
 
-  // Update the customer allowance immediately after an owner adjustment.
+  // Update allowance and reward-card target immediately after an owner adjustment.
   function updateCustomerStamps(
     customerId: string,
     available: number,
@@ -223,7 +235,12 @@ export default function OwnersDashboard() {
               ...customer,
               stamps: available,
               available,
-              ...(allowance !== undefined ? { allowance } : {}),
+              ...(allowance !== undefined
+                ? {
+                    allowance,
+                    cardStampTarget: allowance,
+                  }
+                : {}),
               ...(used !== undefined ? { used } : {}),
             }
           : customer
@@ -410,11 +427,15 @@ export default function OwnersDashboard() {
     0
   );
 
-  const rewardsUnlocked = loyaltyCustomers.filter(
-    (customer) =>
+  const rewardsUnlocked = loyaltyCustomers.filter((customer) => {
+    const target = getCustomerCardTarget(customer);
+
+    return (
       typeof customer.cardStamps === "number" &&
-      customer.cardStamps >= 6
-  ).length;
+      target !== null &&
+      customer.cardStamps >= target
+    );
+  }).length;
 
   const customersNeedingMigration = loyaltyCustomers.filter(
     (customer) =>
@@ -759,63 +780,69 @@ export default function OwnersDashboard() {
                   </thead>
 
                   <tbody>
-                    {loyaltyCustomers.map((customer) => (
-                      <tr key={customer.id}>
-                        <td style={styles.td}>
-                          {customer.name}
-                        </td>
+                    {loyaltyCustomers.map((customer) => {
+                      const cardTarget = getCustomerCardTarget(customer);
+                      const rewardUnlocked =
+                        typeof customer.cardStamps === "number" &&
+                        cardTarget !== null &&
+                        customer.cardStamps >= cardTarget;
 
-                        <td style={styles.td}>
-                          {customer.email || "—"}
-                        </td>
+                      return (
+                        <tr key={customer.id}>
+                          <td style={styles.td}>
+                            {customer.name}
+                          </td>
 
-                        <td style={styles.td}>
-                          {typeof customer.allowance === "number"
-                            ? customer.allowance
-                            : "—"}
-                        </td>
+                          <td style={styles.td}>
+                            {customer.email || "—"}
+                          </td>
 
-                        <td style={styles.td}>
-                          {typeof customer.used === "number"
-                            ? customer.used
-                            : "—"}
-                        </td>
+                          <td style={styles.td}>
+                            {typeof customer.allowance === "number"
+                              ? customer.allowance
+                              : "—"}
+                          </td>
 
-                        <td style={styles.td}>
-                          {typeof customer.available === "number"
-                            ? customer.available
-                            : "—"}
-                        </td>
+                          <td style={styles.td}>
+                            {typeof customer.used === "number"
+                              ? customer.used
+                              : "—"}
+                          </td>
 
-                        <td style={styles.td}>
-                          {typeof customer.cardStamps === "number"
-                            ? `${customer.cardStamps} / 6`
-                            : "—"}
-                        </td>
+                          <td style={styles.td}>
+                            {typeof customer.available === "number"
+                              ? customer.available
+                              : "—"}
+                          </td>
 
-                        <td style={styles.td}>
-                          <span
-                            style={
-                              customer.needsMigration ||
+                          <td style={styles.td}>
+                            {typeof customer.cardStamps === "number"
+                              ? `${customer.cardStamps} / ${cardTarget ?? "—"}`
+                              : "—"}
+                          </td>
+
+                          <td style={styles.td}>
+                            <span
+                              style={
+                                customer.needsMigration ||
+                                customer.cardStampsNeedsMigration
+                                  ? styles.scanned
+                                  : rewardUnlocked
+                                    ? styles.reward
+                                    : styles.active
+                              }
+                            >
+                              {customer.needsMigration ||
                               customer.cardStampsNeedsMigration
-                                ? styles.scanned
-                                : customer.cardStamps !== null &&
-                                    customer.cardStamps >= 6
-                                  ? styles.reward
-                                  : styles.active
-                            }
-                          >
-                            {customer.needsMigration ||
-                            customer.cardStampsNeedsMigration
-                              ? "NEEDS MIGRATION"
-                              : customer.cardStamps !== null &&
-                                  customer.cardStamps >= 6
-                                ? "REWARD UNLOCKED"
-                                : "ACTIVE"}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                                ? "NEEDS MIGRATION"
+                                : rewardUnlocked
+                                  ? "REWARD UNLOCKED"
+                                  : "ACTIVE"}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                     {loyaltyCustomers.length === 0 && (
                       <tr>
