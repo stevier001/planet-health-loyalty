@@ -12,6 +12,8 @@ const ALLOWED_LOCATIONS = [
   "Birmingham · Oldbury",
 ];
 
+const VALID_ALLOWANCES = [6, 9, 12];
+
 function getDatabaseSettings() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -32,6 +34,13 @@ function databaseHeaders(key: string) {
 }
 
 function parseNonNegativeInteger(value: unknown, label: string) {
+  if (
+    value == null ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    throw new Error(`Customer has invalid ${label}`);
+  }
+
   const parsed = Number(value);
 
   if (!Number.isSafeInteger(parsed) || parsed < 0) {
@@ -47,6 +56,7 @@ async function recordActivity(
   used: number,
   available: number,
   cardStamps: number,
+  cardStampTarget: number,
   eventTypes: string[],
   staffId: number,
   location: string
@@ -64,6 +74,7 @@ async function recordActivity(
       available,
       stamps: available,
       card_stamps: cardStamps,
+      card_stamp_target: cardStampTarget,
       source: "staff_portal",
       staff_id: staffId,
       location,
@@ -111,6 +122,7 @@ async function recordActivity(
       available,
       stamps: available,
       card_stamps: cardStamps,
+      card_stamp_target: cardStampTarget,
       event_type: eventType,
       source: "staff_portal",
       occurred_at: timestamp,
@@ -329,7 +341,7 @@ export async function POST(request: NextRequest) {
     );
 
     if (
-      ![6, 9, 12].includes(allowance) ||
+      !VALID_ALLOWANCES.includes(allowance) ||
       used > allowance
     ) {
       throw new Error("Customer has invalid loyalty allowance data");
@@ -337,11 +349,18 @@ export async function POST(request: NextRequest) {
 
     const available = allowance - used;
 
+    // The owner's selected allowance is the reward-card target.
+    const cardStampTarget = allowance;
+
+    // Missing reward-card progress means zero collected stamps.
+    // Invalid existing values are rejected, never silently reset.
+    const rawCardStamps = customer.cardStamps?.value;
+
     const currentCardStamps =
-      customer.cardStamps?.value == null
+      rawCardStamps == null || rawCardStamps.trim() === ""
         ? 0
         : parseNonNegativeInteger(
-            customer.cardStamps.value,
+            rawCardStamps,
             "reward card progress"
           );
 
@@ -351,7 +370,8 @@ export async function POST(request: NextRequest) {
       throw new Error("Resulting reward card progress is too large");
     }
 
-    // Save reward-card progress and keep available stamps in sync.
+    // Save reward-card progress and keep the existing
+    // compatibility stamps balance in sync.
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -412,13 +432,19 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to save customer stamp");
     }
 
-    // Detect a newly unlocked six-stamp reward.
+    // Detect a newly unlocked reward using the selected target,
+    // rather than a hardcoded six-stamp threshold.
     const events = ["stamp_awarded"];
 
-    if (
-      Math.floor(newCardStamps / 6) >
-      Math.floor(currentCardStamps / 6)
-    ) {
+    const previousRewardCount = Math.floor(
+      currentCardStamps / cardStampTarget
+    );
+
+    const newRewardCount = Math.floor(
+      newCardStamps / cardStampTarget
+    );
+
+    if (newRewardCount > previousRewardCount) {
       events.push("reward_unlocked");
     }
 
@@ -428,6 +454,7 @@ export async function POST(request: NextRequest) {
       used,
       available,
       newCardStamps,
+      cardStampTarget,
       events,
       staffId,
       staffLocation
@@ -442,6 +469,7 @@ export async function POST(request: NextRequest) {
       available,
       stamps: available,
       cardStamps: newCardStamps,
+      cardStampTarget,
       reward: rewardUnlocked,
       auditLogged,
       message: rewardUnlocked
