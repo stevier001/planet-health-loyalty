@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -42,6 +41,7 @@ export default function StaffPage() {
 
   const [searchLoading, setSearchLoading] = useState(false);
   const [stampLoading, setStampLoading] = useState(false);
+  const [visitLoading, setVisitLoading] = useState(false);
   const [useStampLoading, setUseStampLoading] = useState(false);
   const [redeemLoading, setRedeemLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -398,6 +398,69 @@ export default function StaffPage() {
     }
   }
 
+  // Record a visit in the separate visit-rewards programme.
+  // Keep the request ID in sessionStorage so a retry after a page refresh
+  // cannot accidentally count the same visit twice.
+  async function recordVisit() {
+    if (!selected || visitLoading) return;
+
+    setVisitLoading(true);
+    setError("");
+    setMessage("");
+
+    const customerId = selected.id;
+    const requestStorageKey = `planet-health-visit-request:${customerId}`;
+
+    try {
+      let requestId = sessionStorage.getItem(requestStorageKey);
+
+      if (!requestId) {
+        requestId = crypto.randomUUID();
+        sessionStorage.setItem(requestStorageKey, requestId);
+      }
+
+      const response = await fetch("/api/loyalty/visit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId,
+          requestId,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setError("Your staff session has expired. Please log in again.");
+        return;
+      }
+
+      if (!response.ok || !data.success) {
+        setError(data.message || "Unable to record customer visit.");
+        return;
+      }
+
+      // Only clear the ID after the server confirms the visit was recorded.
+      sessionStorage.removeItem(requestStorageKey);
+
+      const visitMessage = data.rewardUnlocked
+        ? `Reward unlocked! Visit ${data.visitNumber} of 9 in cycle ${data.cycleNumber}.`
+        : `Visit ${data.visitNumber} of 9 recorded in cycle ${data.cycleNumber}.`;
+
+      setMessage(
+        data.duplicate
+          ? "This visit was already recorded successfully."
+          : visitMessage
+      );
+    } catch {
+      // Keep the same request ID so the staff member can safely retry.
+      setError("Unable to record visit. Please try again.");
+    } finally {
+      setVisitLoading(false);
+    }
+  }
+
   // Use one stamp from the customer's allowance.
   async function useStamp() {
     if (
@@ -480,7 +543,7 @@ export default function StaffPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ customerId: selected.id }),
-      });
+              });
 
       const data = await response.json();
 
@@ -973,6 +1036,31 @@ export default function StaffPage() {
                 </button>
               </div>
             </div>
+
+            <div style={styles.rewardDivider} />
+
+            <div style={styles.eyebrow}>VISIT REWARDS</div>
+            <h3 style={{ fontSize: 20, fontWeight: 900, margin: "8px 0" }}>
+              Customer visit programme
+            </h3>
+            <p style={styles.smallText}>
+              Record a genuine customer visit. Rewards unlock at visits 3, 6
+              and 9. Redeeming rewards does not remove visits or reset progress.
+            </p>
+
+            <button
+              type="button"
+              style={{
+                ...styles.actionButton,
+                width: "100%",
+                padding: "16px",
+                fontSize: 12,
+              }}
+              onClick={recordVisit}
+              disabled={visitLoading}
+            >
+              {visitLoading ? "RECORDING VISIT..." : "RECORD VISIT +"}
+            </button>
           </section>
         )}
 
@@ -1001,7 +1089,7 @@ export default function StaffPage() {
             {walletMessage && <p style={styles.message}>{walletMessage}</p>}
 
             <div style={styles.walletActions}>
-              <button
+                            <button
                 type="button"
                 style={styles.walletActionButton}
                 onClick={() => {
