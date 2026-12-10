@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +11,6 @@ type Customer = {
   allowance: number | null;
   used: number | null;
   available: number | null;
-  cardStamps: number;
   needsMigration: boolean;
 };
 
@@ -63,7 +61,6 @@ export default function StaffPage() {
   const [selected, setSelected] = useState<Customer | null>(null);
 
   const [searchLoading, setSearchLoading] = useState(false);
-  const [stampLoading, setStampLoading] = useState(false);
   const [visitLoading, setVisitLoading] = useState(false);
   const [visitRewardsLoading, setVisitRewardsLoading] = useState(false);
   const [visitRewardsError, setVisitRewardsError] = useState("");
@@ -71,7 +68,6 @@ export default function StaffPage() {
   const [visitRewards, setVisitRewards] = useState<VisitReward[]>([]);
   const [redeemingVisitRewardId, setRedeemingVisitRewardId] = useState<string | null>(null);
   const [useStampLoading, setUseStampLoading] = useState(false);
-  const [redeemLoading, setRedeemLoading] = useState(false);
   const [message, setMessage] = useState("");
 
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -413,58 +409,6 @@ export default function StaffPage() {
     ]);
   }
 
-  // Add progress to the separate six-stamp reward card.
-  async function addStamp() {
-    if (!selected || stampLoading) return;
-
-    setStampLoading(true);
-    setError("");
-    setMessage("");
-
-    try {
-      const response = await fetch("/api/stamp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customerId: selected.id }),
-      });
-
-      const data = await response.json();
-
-      if (response.status === 401) {
-        setAuthenticated(false);
-        setError("Your staff session has expired. Please log in again.");
-        return;
-      }
-
-      if (!response.ok || !data.success) {
-        setError(data.message || "Unable to add stamp.");
-        return;
-      }
-
-      const updatedCustomer = {
-        ...selected,
-        cardStamps: data.cardStamps ?? selected.cardStamps + 1,
-      };
-
-      setSelected(updatedCustomer);
-
-      setCustomers((current) =>
-        current.map((customer) =>
-          customer.id === updatedCustomer.id
-            ? updatedCustomer
-            : customer
-        )
-      );
-
-      setMessage(data.message || "Stamp successfully added.");
-    } catch {
-      setError("Unable to save stamp. Please try again.");
-    } finally {
-      setStampLoading(false);
-    }
-  }
-
-  // Record a visit in the separate visit-rewards programme.
   // Keep the request ID in sessionStorage so a retry after a page refresh
   // cannot accidentally count the same visit twice.
   async function recordVisit() {
@@ -638,64 +582,6 @@ export default function StaffPage() {
     }
   }
 
-  // Redeem six stamps from the separate reward card.
-  async function redeemReward() {
-    if (!selected || redeemLoading || selected.cardStamps < 6) return;
-
-    const confirmed = window.confirm(
-      "Redeem this reward? Six reward-card stamps will be used. The customer's stamp allowance will not change."
-    );
-
-    if (!confirmed) return;
-
-    setRedeemLoading(true);
-    setError("");
-    setMessage("");
-
-    try {
-      const response = await fetch("/api/redeem-reward", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customerId: selected.id }),
-      });
-
-      const data = await response.json();
-
-      if (response.status === 401) {
-        setAuthenticated(false);
-        setError("Your staff session has expired. Please log in again.");
-        return;
-      }
-
-      if (!response.ok || !data.success) {
-        setError(data.message || "Unable to redeem reward.");
-        return;
-      }
-
-      const updatedCustomer = {
-        ...selected,
-        cardStamps: data.cardStamps ?? Math.max(0, selected.cardStamps - 6),
-      };
-
-      setSelected(updatedCustomer);
-
-      setCustomers((current) =>
-        current.map((customer) =>
-          customer.id === updatedCustomer.id
-            ? updatedCustomer
-            : customer
-        )
-      );
-
-      setMessage(data.message || "Reward successfully redeemed.");
-    } catch {
-      setError("Unable to redeem reward. Please try again.");
-    } finally {
-      setRedeemLoading(false);
-    }
-  }
-
-  // Process a wallet top-up or spend
   async function processWalletTransaction(
     e: React.FormEvent<HTMLFormElement>
   ) {
@@ -1101,54 +987,6 @@ export default function StaffPage() {
                 </>
               )}
 
-              <div style={styles.rewardDivider} />
-
-              <div style={styles.eyebrow}>SIX-STAMP REWARD CARD</div>
-              <div style={styles.stampCount}>
-                {selected.cardStamps} / 6
-              </div>
-
-              <p style={styles.smallText}>
-                {selected.cardStamps >= 6
-                  ? `${Math.floor(selected.cardStamps / 6)} reward${Math.floor(selected.cardStamps / 6) === 1 ? "" : "s"} available to redeem.`
-                  : `${6 - selected.cardStamps} more reward-card stamps until a reward.`}
-              </p>
-
-              <div style={styles.stampGrid}>
-                {Array.from({ length: 6 }).map((_, index) => (
-                  <div
-                    key={index}
-                    style={{
-                      ...styles.stampCircle,
-                      ...(index < Math.min(selected.cardStamps, 6)
-                        ? styles.stampCircleActive
-                        : {}),
-                    }}
-                  >
-                    {index < Math.min(selected.cardStamps, 6) ? "✓" : index + 1}
-                  </div>
-                ))}
-              </div>
-
-              <div style={styles.actionGrid}>
-                <button
-                  type="button"
-                  style={styles.actionButton}
-                  onClick={addStamp}
-                  disabled={stampLoading}
-                >
-                  {stampLoading ? "ADDING..." : "ADD STAMP +"}
-                </button>
-
-                <button
-                  type="button"
-                  style={styles.actionButton}
-                  onClick={redeemReward}
-                  disabled={redeemLoading || selected.cardStamps < 6}
-                >
-                  {redeemLoading ? "REDEEMING..." : "REDEEM REWARD"}
-                </button>
-              </div>
             </div>
 
             <div style={styles.rewardDivider} />
@@ -1734,40 +1572,6 @@ const styles: Record<string, React.CSSProperties> = {
     height: 1,
     background: "#E0DAD3",
     margin: "22px 0",
-  },
-  stampCount: {
-    fontSize: 42,
-    fontWeight: 900,
-    letterSpacing: "-2px",
-    margin: "8px 0",
-    color: "#111111",
-  },
-  stampGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-    gap: 8,
-    margin: "20px 0",
-  },
-  stampCircle: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    aspectRatio: "1",
-    border: "2px solid #D8D2CB",
-    borderRadius: "50%",
-    color: "#777777",
-    fontSize: 13,
-    fontWeight: 900,
-  },
-  stampCircleActive: {
-    background: "#45e017",
-    borderColor: "#45e017",
-    color: "#111111",
-  },
-  actionGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    gap: 10,
   },
   actionButton: {
     background: "#45e017",
