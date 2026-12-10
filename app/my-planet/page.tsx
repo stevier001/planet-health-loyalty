@@ -6,11 +6,19 @@ import BirthdayCard from "./birthday-card";
 import GameChallenge from "./game-challenge";
 import SpinWheel from "./spin-wheel";
 
-type LoyaltyReward = {
-  stampNumber: number;
+type VisitReward = {
+  id: string;
+  cycleId: string;
+  cycleNumber: number;
+  visitId: string;
+  milestone: number;
   name: string;
   description: string;
-  active: boolean;
+  status: string;
+  unlockedAt: string;
+  redeemedAt: string | null;
+  redeemedByStaffId: number | null;
+  redeemedAtLocation: string | null;
 };
 
 type Dashboard = {
@@ -27,12 +35,18 @@ type Dashboard = {
     used: number | null;
     available: number | null;
     needsMigration: boolean;
-    cardStamps: number;
-    stamps: number;
-    target: number;
-    rewardUnlocked: boolean;
-    legacyStamps: number | null;
-    rewards?: LoyaltyReward[];
+  };
+  visitRewards?: {
+    activeCycle: {
+      id: string | null;
+      cycleNumber: number;
+      visitsCount: number;
+      visitsRemaining: number;
+      startedAt: string | null;
+    };
+    rewards: VisitReward[];
+    availableRewards: VisitReward[];
+    redeemedRewards: VisitReward[];
   };
   wallet?: {
     balancePence: number;
@@ -47,7 +61,7 @@ type Dashboard = {
   };
 };
 
-const VALID_CARD_TARGETS = [6, 9, 12];
+const MILESTONES = [3, 6, 9];
 
 export default function MyPlanetPage() {
   const [data, setData] = useState<Dashboard | null>(null);
@@ -119,6 +133,20 @@ export default function MyPlanetPage() {
       currency: data?.wallet?.currency || "GBP",
     }).format(pence / 100);
 
+  const formatDate = (value: string | null) => {
+    if (!value) return "";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "";
+
+    return date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
   if (loading) {
     return (
       <main style={styles.page}>
@@ -134,10 +162,13 @@ export default function MyPlanetPage() {
           <div style={styles.logo}>
             MY PLANET<span>.</span>
           </div>
+
           <h1>Welcome to your Planet.</h1>
+
           <p style={styles.muted}>
             Your loyalty, rewards and wallet, all in one place.
           </p>
+
           <a
             href="https://planethealthclub.co.uk/pages/my-planet"
             style={styles.button}
@@ -153,56 +184,43 @@ export default function MyPlanetPage() {
   const loyalty = data.loyalty!;
   const wallet = data.wallet!;
 
-  // STAMP ALLOWANCE
-  // This remains separate from the reward-card progress.
+  const visitData = data.visitRewards;
 
-  const allowance = loyalty.allowance;
-  const used = loyalty.used;
-  const available = loyalty.available;
-  const needsMigration = loyalty.needsMigration;
+  const activeCycle = visitData?.activeCycle || {
+    id: null,
+    cycleNumber: 0,
+    visitsCount: 0,
+    visitsRemaining: 9,
+    startedAt: null,
+  };
 
-  // DYNAMIC REWARD CARD
-  // The owner's selected target determines how many card stamps
-  // are needed to unlock each reward.
-  // Existing card progress is always preserved.
-
-  const reportedTarget = Number(loyalty.target);
-  const allowanceTarget = Number(allowance);
-
-  const target = VALID_CARD_TARGETS.includes(reportedTarget)
-    ? reportedTarget
-    : VALID_CARD_TARGETS.includes(allowanceTarget)
-      ? allowanceTarget
-      : 6;
-
-  const stamps = Math.max(
-    0,
-    Math.floor(Number(loyalty.cardStamps) || 0)
+  const visits = Math.min(
+    9,
+    Math.max(0, Number(activeCycle.visitsCount) || 0)
   );
 
-  const availableRewards = Math.floor(stamps / target);
+  const allRewards = visitData?.rewards || [];
 
-  const stampsTowardNextReward = stamps % target;
+  const availableRewards = allRewards.filter(
+    (reward) => reward.status === "available"
+  );
 
-  const stampsRemaining =
-    target - stampsTowardNextReward;
+  const redeemedRewards = allRewards.filter(
+    (reward) => reward.status === "redeemed"
+  );
 
-  // Show a completed card when the customer has reached an exact
-  // reward threshold. After their next stamp, the next card begins.
+  const cycleRewards = allRewards.filter(
+    (reward) => reward.cycleId === activeCycle.id
+  );
 
-  const displayedStamps =
-    stamps > 0 && stampsTowardNextReward === 0
-      ? target
-      : stampsTowardNextReward;
+  const nextMilestone =
+    MILESTONES.find((milestone) => visits < milestone) || null;
 
-  const activeRewards = (loyalty.rewards || [])
-    .filter(
-      (reward) =>
-        reward.active &&
-        (reward.name.trim() !== "" ||
-          reward.description.trim() !== "")
-    )
-    .sort((a, b) => a.stampNumber - b.stampNumber);
+  const visitsUntilNextReward = nextMilestone
+    ? nextMilestone - visits
+    : 0;
+
+  const progressPercentage = (visits / 9) * 100;
 
   return (
     <main style={styles.page}>
@@ -211,6 +229,7 @@ export default function MyPlanetPage() {
           <div style={styles.logo}>
             MY PLANET<span>.</span>
           </div>
+
           <p style={styles.eyebrow}>
             YOUR PLANET HEALTH MEMBERSHIP
           </p>
@@ -229,7 +248,9 @@ export default function MyPlanetPage() {
         <p style={styles.eyebrow}>
           YOUR SPACE. YOUR REWARDS.
         </p>
+
         <h1>Hello, {customer.firstName || "there"}.</h1>
+
         <p style={styles.muted}>
           Good to have you here.
         </p>
@@ -246,111 +267,160 @@ export default function MyPlanetPage() {
           Your stamps. Your balance.
         </h2>
 
-        {needsMigration ? (
+        {loyalty.needsMigration ? (
           <div style={styles.migrationNotice}>
             <strong>Your loyalty balance is being updated.</strong>
+
             <p>
               Your stamp allowance will appear here once your
-              membership records have been updated. Your existing
-              rewards remain separate.
+              membership records have been updated. Your Visit
+              Rewards progress is separate.
             </p>
           </div>
         ) : (
           <>
             <div style={styles.allowanceGrid}>
               <div style={styles.allowanceTile}>
-                <strong>{allowance}</strong>
+                <strong>{loyalty.allowance}</strong>
                 <span>ALLOWANCE</span>
               </div>
 
               <div style={styles.allowanceTile}>
-                <strong>{used}</strong>
+                <strong>{loyalty.used}</strong>
                 <span>USED</span>
               </div>
 
               <div style={styles.allowanceTile}>
-                <strong>{available}</strong>
+                <strong>{loyalty.available}</strong>
                 <span>AVAILABLE</span>
               </div>
             </div>
 
             <p style={styles.allowanceNote}>
-              {available === 0
+              {loyalty.available === 0
                 ? "You've used your full stamp allowance."
-                : `${available} ${
-                    available === 1 ? "stamp is" : "stamps are"
+                : `${loyalty.available} ${
+                    loyalty.available === 1 ? "stamp is" : "stamps are"
                   } available in your allowance.`}
             </p>
           </>
         )}
       </section>
 
-      {/* DYNAMIC LOYALTY REWARD CARD */}
+      {/* VISIT REWARDS */}
 
-      <section style={styles.card}>
-        <div style={styles.cardTop}>
+      <section style={styles.visitCard}>
+        <div style={styles.visitHeader}>
           <div>
-            <p style={styles.eyebrow}>YOUR LOYALTY CARD</p>
-            <h2>
-              Little rewards.
-              <br />
-              Big love.
+            <p style={styles.eyebrow}>YOUR LOYALTY REWARDS</p>
+
+            <h2 style={styles.visitTitle}>
+              Every visit counts.
             </h2>
           </div>
 
-          <span style={styles.stampCount}>
-            {stamps} TOTAL STAMPS
+          <div style={styles.cycleBadge}>
+            CYCLE {activeCycle.cycleNumber || 1}
+          </div>
+        </div>
+
+        <p style={styles.visitIntro}>
+          Visit Planet Health and unlock rewards along the way.
+          Reach 3, 6 and 9 visits to earn something special.
+        </p>
+
+        <div style={styles.visitProgressHeading}>
+          <strong>{visits} of 9 visits</strong>
+
+          <span>
+            {visits === 9
+              ? "Cycle complete!"
+              : `${9 - visits} to go`}
           </span>
         </div>
 
-        <div
-          style={{
-            ...styles.stamps,
-            gridTemplateColumns: `repeat(${target}, minmax(0, 1fr))`,
-          }}
-        >
-          {Array.from({ length: target }).map((_, index) => (
-            <div
-              key={index}
-              style={{
-                ...styles.stamp,
-                ...(index < displayedStamps
-                  ? styles.stampFilled
-                  : {}),
-              }}
-            >
-              {index < displayedStamps ? "✓" : index + 1}
-            </div>
-          ))}
+        <div style={styles.visitProgressTrack}>
+          <div
+            style={{
+              ...styles.visitProgressFill,
+              width: `${progressPercentage}%`,
+            }}
+          />
         </div>
 
-        <p style={styles.cardNote}>
-          {availableRewards > 0 ? (
-            <>
-              {availableRewards}{" "}
-              {availableRewards === 1 ? "reward" : "rewards"}{" "}
-              unlocked.
-              {stampsTowardNextReward === 0
-                ? " Your next reward card is ready to begin."
-                : ` ${stampsRemaining} more ${
-                    stampsRemaining === 1 ? "stamp" : "stamps"
-                  } until your next reward.`}
-            </>
-          ) : (
-            <>
-              {stampsRemaining} more{" "}
-              {stampsRemaining === 1 ? "stamp" : "stamps"}{" "}
-              until your first reward.
-            </>
-          )}
-        </p>
+        <div style={styles.milestoneList}>
+          {MILESTONES.map((milestone) => {
+            const unlockedReward = cycleRewards.find(
+              (reward) => reward.milestone === milestone
+            );
 
-        <p style={styles.targetNote}>
-          Your reward unlocks every {target} stamps.
-        </p>
+            const unlocked = Boolean(unlockedReward) || visits >= milestone;
+
+            const reached = visits >= milestone;
+
+            return (
+              <div
+                key={milestone}
+                style={{
+                  ...styles.milestone,
+                  ...(reached ? styles.milestoneReached : {}),
+                }}
+              >
+                <div style={styles.milestoneNumber}>
+                  {reached ? "✓" : milestone}
+                </div>
+
+                <div style={styles.milestoneText}>
+                  <strong>{milestone} visits</strong>
+
+                  <span>
+                    {unlocked
+                      ? "Reward unlocked"
+                      : `${milestone - visits} ${
+                          milestone - visits === 1 ? "visit" : "visits"
+                        } to go`}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    ...styles.milestoneStatus,
+                    ...(unlocked ? styles.milestoneStatusReached : {}),
+                  }}
+                >
+                  {unlocked ? "UNLOCKED" : "LOCKED"}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={styles.visitFooter}>
+          {visits === 9 ? (
+            <>
+              <strong>You've completed this cycle!</strong>
+              <p>
+                Your next visit will begin your next reward cycle.
+                Any unredeemed rewards stay yours.
+              </p>
+            </>
+          ) : nextMilestone ? (
+            <>
+              <strong>
+                {visitsUntilNextReward} more{" "}
+                {visitsUntilNextReward === 1 ? "visit" : "visits"} to
+                your next reward.
+              </strong>
+              <p>
+                Keep visiting. Your progress builds with every
+                recorded visit.
+              </p>
+            </>
+          ) : null}
+        </div>
       </section>
 
-      {/* YOUR REWARDS */}
+      {/* EARNED REWARDS */}
 
       <section style={styles.rewardsSection}>
         <div style={styles.rewardsHeading}>
@@ -358,71 +428,56 @@ export default function MyPlanetPage() {
             <p style={styles.eyebrow}>
               A LITTLE SOMETHING FOR YOU
             </p>
+
             <h2>Your rewards.</h2>
           </div>
 
           <span style={styles.rewardTotal}>
-            {availableRewards} UNLOCKED
+            {availableRewards.length} TO ENJOY
           </span>
         </div>
 
-        {activeRewards.length === 0 ? (
+        {allRewards.length === 0 ? (
           <div style={styles.noRewards}>
-            <h3>Rewards are on their way.</h3>
+            <h3>Your rewards journey starts here.</h3>
+
             <p style={styles.muted}>
-              Keep collecting your stamps. New rewards will appear here.
+              Your first reward unlocks after 3 visits. Keep coming
+              back and we'll show your rewards here.
             </p>
           </div>
         ) : (
           <div style={styles.rewardList}>
-            {activeRewards.map((reward) => {
-              const rewardThreshold =
-                reward.stampNumber * target;
-
-              const previousThreshold =
-                (reward.stampNumber - 1) * target;
-
-              const unlocked = stamps >= rewardThreshold;
-
-              const stampsForThisReward = Math.max(
-                0,
-                stamps - previousThreshold
-              );
-
-              const progress = Math.min(
-                100,
-                (stampsForThisReward / target) * 100
-              );
-
-              const stampsNeeded = Math.max(
-                0,
-                rewardThreshold - stamps
-              );
+            {allRewards.map((reward) => {
+              const redeemed = reward.status === "redeemed";
 
               return (
                 <div
-                  key={reward.stampNumber}
-                  style={styles.rewardCard}
+                  key={reward.id}
+                  style={{
+                    ...styles.rewardCard,
+                    ...(redeemed ? styles.rewardCardRedeemed : {}),
+                  }}
                 >
                   <div style={styles.rewardTop}>
                     <span style={styles.rewardStamp}>
-                      STAMP {reward.stampNumber}
+                      {reward.milestone} VISIT REWARD
                     </span>
 
                     <span
                       style={{
                         ...styles.rewardStatus,
-                        ...(unlocked
-                          ? styles.rewardUnlocked
-                          : styles.rewardWaiting),
+                        ...(redeemed
+                          ? styles.rewardRedeemed
+                          : styles.rewardAvailable),
                       }}
                     >
-                      {unlocked ? "UNLOCKED" : "IN PROGRESS"}
+                      {redeemed ? "REDEEMED" : "READY TO ENJOY"}
                     </span>
                   </div>
 
                   <h3 style={styles.rewardName}>
-                    {reward.name || `Reward ${reward.stampNumber}`}
+                    {reward.name || "Your Planet Health reward"}
                   </h3>
 
                   {reward.description && (
@@ -431,26 +486,47 @@ export default function MyPlanetPage() {
                     </p>
                   )}
 
-                  <div style={styles.rewardProgress}>
-                    <div
-                      style={{
-                        ...styles.rewardProgressFill,
-                        width: `${progress}%`,
-                      }}
-                    />
+                  <div style={styles.rewardDetails}>
+                    <span>
+                      Cycle {reward.cycleNumber}
+                    </span>
+
+                    <span>
+                      Unlocked {formatDate(reward.unlockedAt)}
+                    </span>
                   </div>
 
-                  <p style={styles.rewardProgressText}>
-                    {unlocked
-                      ? "You've reached this reward. Enjoy!"
-                      : `${stampsNeeded} more ${
-                          stampsNeeded === 1 ? "stamp" : "stamps"
-                        } to unlock`}
-                  </p>
+                  {redeemed && reward.redeemedAt && (
+                    <p style={styles.redeemedNote}>
+                      Redeemed on {formatDate(reward.redeemedAt)}
+                    </p>
+                  )}
+
+                  {redeemed && reward.redeemedAtLocation && (
+                    <p style={styles.redeemedNote}>
+                      {reward.redeemedAtLocation}
+                    </p>
+                  )}
+
+                  {!redeemed && (
+                    <p style={styles.availableNote}>
+                      Show this reward to a member of the Planet
+                      Health team when you're ready to redeem it.
+                    </p>
+                  )}
                 </div>
               );
             })}
           </div>
+        )}
+
+        {redeemedRewards.length > 0 && (
+          <p style={styles.rewardHistoryNote}>
+            Your reward history includes {redeemedRewards.length}{" "}
+            redeemed{" "}
+            {redeemedRewards.length === 1 ? "reward" : "rewards"}.
+            Unredeemed rewards remain available across cycles.
+          </p>
         )}
       </section>
 
@@ -461,7 +537,9 @@ export default function MyPlanetPage() {
           <p style={styles.eyebrow}>
             YOUR PLANET WALLET
           </p>
+
           <h2>{money(wallet.balancePence)}</h2>
+
           <p style={styles.muted}>
             Available balance
           </p>
@@ -497,6 +575,7 @@ export default function MyPlanetPage() {
                   {transaction.description ||
                     transaction.transaction_type}
                 </strong>
+
                 <p style={styles.transactionDate}>
                   {new Date(
                     transaction.created_at
@@ -615,53 +694,111 @@ const styles: Record<string, React.CSSProperties> = {
     lineHeight: 1.6,
     color: "#F4E6C4",
   },
-  card: {
+  visitCard: {
     background: "#FFFFFF",
     borderRadius: "20px",
     padding: "24px",
-    marginBottom: "16px",
+    marginBottom: "25px",
   },
-  cardTop: {
+  visitHeader: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    gap: "10px",
+    gap: "12px",
   },
-  stampCount: {
-    fontSize: "12px",
+  visitTitle: {
+    fontSize: "26px",
+    fontWeight: 900,
+    letterSpacing: "-1px",
+    margin: "8px 0",
+  },
+  cycleBadge: {
+    background: "#111111",
+    color: "#FFFFFF",
+    borderRadius: "30px",
+    padding: "9px 12px",
+    fontSize: "10px",
     fontWeight: 900,
     whiteSpace: "nowrap",
   },
-  stamps: {
-    display: "grid",
-    gap: "8px",
-    margin: "24px 0 15px",
-  },
-  stamp: {
-    aspectRatio: "1",
-    border: "2px dashed #CFC7BE",
-    borderRadius: "50%",
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    color: "#AAA198",
-    fontWeight: 700,
-    fontSize: "16px",
-  },
-  stampFilled: {
-    background: "#45E017",
-    border: "2px solid #45E017",
-    color: "#111111",
-  },
-  cardNote: {
-    fontSize: "13px",
-    fontWeight: 600,
-    lineHeight: 1.5,
-  },
-  targetNote: {
-    fontSize: "11px",
+  visitIntro: {
     color: "#77716B",
-    margin: "8px 0 0",
+    fontSize: "13px",
+    lineHeight: 1.6,
+    margin: "10px 0 24px",
+  },
+  visitProgressHeading: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    fontSize: "13px",
+    marginBottom: "10px",
+  },
+  visitProgressTrack: {
+    height: "10px",
+    background: "#E9E3DC",
+    borderRadius: "20px",
+    overflow: "hidden",
+  },
+  visitProgressFill: {
+    height: "100%",
+    background: "#45E017",
+    borderRadius: "20px",
+    transition: "width 0.3s ease",
+  },
+  milestoneList: {
+    display: "grid",
+    gap: "10px",
+    marginTop: "24px",
+  },
+  milestone: {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+    padding: "13px",
+    background: "#F5F2EF",
+    borderRadius: "13px",
+  },
+  milestoneReached: {
+    background: "#EFF9E9",
+  },
+  milestoneNumber: {
+    width: "38px",
+    height: "38px",
+    borderRadius: "50%",
+    background: "#FFFFFF",
+    border: "2px solid #D8D0C8",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontWeight: 900,
+    flexShrink: 0,
+  },
+  milestoneText: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "4px",
+    flex: 1,
+    fontSize: "13px",
+  },
+  milestoneStatus: {
+    fontSize: "9px",
+    fontWeight: 900,
+    letterSpacing: "0.5px",
+    color: "#77716B",
+    whiteSpace: "nowrap",
+  },
+  milestoneStatusReached: {
+    color: "#246B0B",
+  },
+  visitFooter: {
+    background: "#111111",
+    color: "#FFFFFF",
+    borderRadius: "13px",
+    padding: "16px",
+    marginTop: "20px",
+    fontSize: "13px",
+    lineHeight: 1.6,
   },
   rewardsSection: {
     marginBottom: "25px",
@@ -690,6 +827,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "20px",
     border: "1px solid #E3DDD6",
   },
+  rewardCardRedeemed: {
+    background: "#F8F6F3",
+  },
   rewardTop: {
     display: "flex",
     justifyContent: "space-between",
@@ -706,17 +846,18 @@ const styles: Record<string, React.CSSProperties> = {
   rewardStatus: {
     fontSize: "9px",
     fontWeight: 900,
-    letterSpacing: "0.8px",
+    letterSpacing: "0.5px",
     padding: "6px 9px",
     borderRadius: "20px",
+    whiteSpace: "nowrap",
   },
-  rewardUnlocked: {
+  rewardAvailable: {
     background: "#E5F8D8",
     color: "#246B0B",
   },
-  rewardWaiting: {
-    background: "#F0EBE6",
-    color: "#77716B",
+  rewardRedeemed: {
+    background: "#E9E3DC",
+    color: "#625B54",
   },
   rewardName: {
     fontSize: "19px",
@@ -727,25 +868,34 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "13px",
     color: "#77716B",
     lineHeight: 1.6,
-    margin: "0 0 16px",
+    margin: "0 0 14px",
   },
-  rewardProgress: {
-    height: "6px",
-    background: "#E9E3DC",
-    borderRadius: "10px",
-    overflow: "hidden",
+  rewardDetails: {
+    display: "flex",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "8px",
+    fontSize: "10px",
+    color: "#77716B",
+    borderTop: "1px solid #E9E3DC",
+    paddingTop: "12px",
   },
-  rewardProgressFill: {
-    height: "100%",
-    background: "#45E017",
-    borderRadius: "10px",
-    transition: "width 0.3s ease",
+  availableNote: {
+    fontSize: "11px",
+    color: "#246B0B",
+    lineHeight: 1.5,
+    margin: "13px 0 0",
   },
-  rewardProgressText: {
+  redeemedNote: {
     fontSize: "11px",
     color: "#77716B",
-    margin: "9px 0 0",
-    fontWeight: 600,
+    margin: "10px 0 0",
+  },
+  rewardHistoryNote: {
+    fontSize: "11px",
+    color: "#77716B",
+    lineHeight: 1.5,
+    marginTop: "14px",
   },
   noRewards: {
     background: "#FFFFFF",
