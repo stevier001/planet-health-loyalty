@@ -53,9 +53,9 @@ function parseNonNegativeInteger(value: unknown, label: string) {
 
 async function recordActivity(
   customerId: string,
-  allowance: number,
-  used: number,
-  available: number,
+  allowance: number | null,
+  used: number | null,
+  available: number | null,
   cardStamps: number,
   cardStampTarget: number,
   eventTypes: string[],
@@ -264,7 +264,7 @@ export async function POST(request: NextRequest) {
       "X-Shopify-Access-Token": tokenData.access_token,
     };
 
-    // Read all four loyalty fields.
+    // Read the customer's loyalty fields.
     const customerResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -316,42 +316,39 @@ export async function POST(request: NextRequest) {
       throw new Error("Unable to retrieve customer");
     }
 
-    // The allowance balance is separate from the reward card.
-    if (
-      customer.allowance?.value == null ||
-      customer.used?.value == null
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            "This customer's loyalty balance needs to be migrated before a stamp can be added.",
-        },
-        { status: 409 }
+    // The six-stamp reward card is independent of the stamp allowance.
+    // Missing allowance fields must not prevent a reward-card stamp.
+
+    let allowance: number | null = null;
+    let used: number | null = null;
+    let available: number | null = null;
+
+    const hasAllowanceData =
+      customer.allowance?.value != null &&
+      customer.used?.value != null;
+
+    if (hasAllowanceData) {
+      allowance = parseNonNegativeInteger(
+        customer.allowance.value,
+        "allowance"
       );
+
+      used = parseNonNegativeInteger(
+        customer.used.value,
+        "used stamp count"
+      );
+
+      if (
+        !VALID_ALLOWANCES.includes(allowance) ||
+        used > allowance
+      ) {
+        throw new Error("Customer has invalid loyalty allowance data");
+      }
+
+      available = allowance - used;
     }
-
-    const allowance = parseNonNegativeInteger(
-      customer.allowance.value,
-      "allowance"
-    );
-
-    const used = parseNonNegativeInteger(
-      customer.used.value,
-      "used stamp count"
-    );
-
-    if (
-      !VALID_ALLOWANCES.includes(allowance) ||
-      used > allowance
-    ) {
-      throw new Error("Customer has invalid loyalty allowance data");
-    }
-
-    const available = allowance - used;
 
     // The reward card is ALWAYS fixed at six stamps.
-    // It is independent of the customer's 6, 9 or 12 allowance.
     const cardStampTarget = REWARD_CARD_TARGET;
 
     // Missing reward-card progress means zero collected stamps.
@@ -372,9 +369,35 @@ export async function POST(request: NextRequest) {
       throw new Error("Resulting reward card progress is too large");
     }
 
-    // Save reward-card progress and keep the existing
-    // compatibility stamps balance in sync.
-    // Allowance and used counts are not changed by this operation.
+    // Always save the six-stamp reward-card progress.
+    // Only update the compatibility stamps field when the customer's
+    // separate allowance data is available and valid.
+    const metafieldsToSave: Array<{
+      ownerId: string;
+      namespace: string;
+      key: string;
+      type: string;
+      value: string;
+    }> = [
+      {
+        ownerId: customerId,
+        namespace: "loyalty",
+        key: "card_stamps",
+        type: "number_integer",
+        value: String(newCardStamps),
+      },
+    ];
+
+    if (available !== null) {
+      metafieldsToSave.push({
+        ownerId: customerId,
+        namespace: "loyalty",
+        key: "stamps",
+        type: "number_integer",
+        value: String(available),
+      });
+    }
+
     const saveResponse = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -397,22 +420,7 @@ export async function POST(request: NextRequest) {
           }
         `,
         variables: {
-          metafields: [
-            {
-              ownerId: customerId,
-              namespace: "loyalty",
-              key: "card_stamps",
-              type: "number_integer",
-              value: String(newCardStamps),
-            },
-            {
-              ownerId: customerId,
-              namespace: "loyalty",
-              key: "stamps",
-              type: "number_integer",
-              value: String(available),
-            },
-          ],
+          metafields: metafieldsToSave,
         },
       }),
       cache: "no-store",
