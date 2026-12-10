@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +28,28 @@ type WalletTransaction = {
 
 type WalletMode = "credit" | "debit";
 
+type VisitCycle = {
+  id: string | null;
+  cycleNumber: number;
+  visitsCount: number;
+  visitsRemaining: number;
+  startedAt: string | null;
+};
+
+type VisitReward = {
+  id: string;
+  cycleId: string;
+  cycleNumber: number | null;
+  milestone: number;
+  name: string;
+  description: string | null;
+  status: "available" | "redeemed";
+  unlockedAt: string;
+  redeemedAt: string | null;
+  redeemedByStaffId: number | null;
+  redeemedAtLocation: string | null;
+};
+
 export default function StaffPage() {
   const [staffId, setStaffId] = useState("");
   const [pin, setPin] = useState("");
@@ -42,6 +65,11 @@ export default function StaffPage() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [stampLoading, setStampLoading] = useState(false);
   const [visitLoading, setVisitLoading] = useState(false);
+  const [visitRewardsLoading, setVisitRewardsLoading] = useState(false);
+  const [visitRewardsError, setVisitRewardsError] = useState("");
+  const [activeVisitCycle, setActiveVisitCycle] = useState<VisitCycle | null>(null);
+  const [visitRewards, setVisitRewards] = useState<VisitReward[]>([]);
+  const [redeemingVisitRewardId, setRedeemingVisitRewardId] = useState<string | null>(null);
   const [useStampLoading, setUseStampLoading] = useState(false);
   const [redeemLoading, setRedeemLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -132,6 +160,41 @@ export default function StaffPage() {
       if (requestNumber === walletRequestNumber.current) {
         setWalletLoading(false);
       }
+    }
+  }
+
+  // Load the separate visit-rewards progress and reward history.
+  async function loadVisitRewards(customerId: string) {
+    setVisitRewardsLoading(true);
+    setVisitRewardsError("");
+
+    try {
+      const response = await fetch(
+        `/api/loyalty/visit/status?customerId=${encodeURIComponent(customerId)}`,
+        { cache: "no-store" }
+      );
+
+      const data = await response.json();
+
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setVisitRewardsError("Your staff session has expired. Please log in again.");
+        return;
+      }
+
+      if (!response.ok || !data.success) {
+        setVisitRewardsError(data.message || "Unable to load visit rewards.");
+        setActiveVisitCycle(null);
+        setVisitRewards([]);
+        return;
+      }
+
+      setActiveVisitCycle(data.activeCycle);
+      setVisitRewards(data.rewards || []);
+    } catch {
+      setVisitRewardsError("Unable to load visit rewards. Please try again.");
+    } finally {
+      setVisitRewardsLoading(false);
     }
   }
 
@@ -344,7 +407,10 @@ export default function StaffPage() {
     setWalletMode(null);
     setWalletAmount("");
     setWalletDescription("");
-    await loadWallet(customer.id);
+    await Promise.all([
+      loadWallet(customer.id),
+      loadVisitRewards(customer.id),
+    ]);
   }
 
   // Add progress to the separate six-stamp reward card.
@@ -453,11 +519,59 @@ export default function StaffPage() {
           ? "This visit was already recorded successfully."
           : visitMessage
       );
+
+      await loadVisitRewards(customerId);
     } catch {
       // Keep the same request ID so the staff member can safely retry.
       setError("Unable to record visit. Please try again.");
     } finally {
       setVisitLoading(false);
+    }
+  }
+
+  // Redeem one earned visit reward without changing visit progress.
+  async function redeemVisitReward(reward: VisitReward) {
+    if (!selected || redeemingVisitRewardId) return;
+
+    const confirmed = window.confirm(
+      `Redeem "${reward.name}" for this customer? This will mark the reward as redeemed but will not remove any visits.`
+    );
+
+    if (!confirmed) return;
+
+    setRedeemingVisitRewardId(reward.id);
+    setVisitRewardsError("");
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch("/api/loyalty/visit/redeem", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rewardInstanceId: reward.id }),
+      });
+
+      const data = await response.json();
+
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setError("Your staff session has expired. Please log in again.");
+        return;
+      }
+
+      if (!response.ok || !data.success) {
+        setVisitRewardsError(data.message || "Unable to redeem visit reward.");
+        // Refresh in case another staff member redeemed it at the same time.
+        await loadVisitRewards(selected.id);
+        return;
+      }
+
+      setMessage(data.message || "Visit reward successfully redeemed.");
+      await loadVisitRewards(selected.id);
+    } catch {
+      setVisitRewardsError("Unable to redeem visit reward. Please try again.");
+    } finally {
+      setRedeemingVisitRewardId(null);
     }
   }
 
@@ -543,7 +657,7 @@ export default function StaffPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ customerId: selected.id }),
-              });
+      });
 
       const data = await response.json();
 
@@ -1048,6 +1162,76 @@ export default function StaffPage() {
               and 9. Redeeming rewards does not remove visits or reset progress.
             </p>
 
+            <div
+              style={{
+                background: "#FFFFFF",
+                border: "1px solid #E0DAD3",
+                borderRadius: 12,
+                padding: 16,
+                margin: "16px 0",
+              }}
+            >
+              <div style={styles.eyebrow}>CURRENT VISIT CYCLE</div>
+              {visitRewardsLoading ? (
+                <p style={styles.smallText}>Loading visit progress...</p>
+              ) : (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+                    <strong style={{ fontSize: 16 }}>
+                      Cycle {activeVisitCycle?.cycleNumber || 0}
+                    </strong>
+                    <strong style={{ fontSize: 22 }}>
+                      {activeVisitCycle?.visitsCount ?? 0} / 9
+                    </strong>
+                  </div>
+                  <div
+                    style={{
+                      height: 10,
+                      background: "#EAE5DF",
+                      borderRadius: 20,
+                      overflow: "hidden",
+                      margin: "12px 0",
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: "100%",
+                        width: `${Math.min(100, ((activeVisitCycle?.visitsCount ?? 0) / 9) * 100)}%`,
+                        background: "#45e017",
+                        borderRadius: 20,
+                        transition: "width 0.2s ease",
+                      }}
+                    />
+                  </div>
+                  <p style={styles.smallText}>
+                    {activeVisitCycle?.visitsRemaining ?? 9} more visit
+                    {(activeVisitCycle?.visitsRemaining ?? 9) === 1 ? "" : "s"} until the next cycle.
+                  </p>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+                    {[3, 6, 9].map((milestone) => (
+                      <div
+                        key={milestone}
+                        style={{
+                          padding: "10px 6px",
+                          textAlign: "center",
+                          borderRadius: 9,
+                          border: "1px solid #E0DAD3",
+                          background: (activeVisitCycle?.visitsCount ?? 0) >= milestone ? "#F1FFE9" : "#F8F6F3",
+                        }}
+                      >
+                        <strong style={{ display: "block", fontSize: 17 }}>
+                          {(activeVisitCycle?.visitsCount ?? 0) >= milestone ? "✓" : milestone}
+                        </strong>
+                        <small style={{ fontSize: 9, fontWeight: 800 }}>
+                          {milestone} VISITS
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
             <button
               type="button"
               style={{
@@ -1057,10 +1241,87 @@ export default function StaffPage() {
                 fontSize: 12,
               }}
               onClick={recordVisit}
-              disabled={visitLoading}
+              disabled={visitLoading || visitRewardsLoading}
             >
               {visitLoading ? "RECORDING VISIT..." : "RECORD VISIT +"}
             </button>
+
+            {visitRewardsError && (
+              <p style={styles.error}>{visitRewardsError}</p>
+            )}
+
+            <div style={{ marginTop: 22 }}>
+              <div style={styles.eyebrow}>EARNED VISIT REWARDS</div>
+              {visitRewardsLoading ? (
+                <p style={styles.smallText}>Loading rewards...</p>
+              ) : visitRewards.length === 0 ? (
+                <p style={styles.smallText}>
+                  No visit rewards earned yet. Rewards will appear here at visits 3, 6 and 9.
+                </p>
+              ) : (
+                <div style={{ display: "grid", gap: 10 }}>
+                  {visitRewards.map((reward) => (
+                    <div
+                      key={reward.id}
+                      style={{
+                        padding: 14,
+                        background: "#FFFFFF",
+                        border: "1px solid #E0DAD3",
+                        borderRadius: 10,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                        <div>
+                          <strong style={{ display: "block", fontSize: 13 }}>
+                            {reward.name}
+                          </strong>
+                          <small style={{ color: "#777777", display: "block", marginTop: 5 }}>
+                            Cycle {reward.cycleNumber ?? "—"} · Visit {reward.milestone}
+                          </small>
+                        </div>
+                        <span
+                          style={{
+                            flexShrink: 0,
+                            fontSize: 9,
+                            fontWeight: 900,
+                            letterSpacing: 0.6,
+                            color: reward.status === "available" ? "#176B00" : "#666666",
+                            background: reward.status === "available" ? "#E8F9E0" : "#EEEEEE",
+                            borderRadius: 20,
+                            padding: "6px 8px",
+                          }}
+                        >
+                          {reward.status === "available" ? "AVAILABLE" : "REDEEMED"}
+                        </span>
+                      </div>
+
+                      {reward.description && (
+                        <p style={{ ...styles.smallText, marginTop: 9, marginBottom: 8 }}>
+                          {reward.description}
+                        </p>
+                      )}
+
+                      {reward.status === "available" ? (
+                        <button
+                          type="button"
+                          style={{ ...styles.actionButton, width: "100%", marginTop: 8 }}
+                          onClick={() => redeemVisitReward(reward)}
+                          disabled={redeemingVisitRewardId !== null}
+                        >
+                          {redeemingVisitRewardId === reward.id ? "REDEEMING..." : "REDEEM THIS REWARD"}
+                        </button>
+                      ) : (
+                        <small style={{ color: "#777777", display: "block", marginTop: 8, lineHeight: 1.5 }}>
+                          Redeemed {reward.redeemedAt ? new Date(reward.redeemedAt).toLocaleString("en-GB") : ""}
+                          {reward.redeemedByStaffId ? ` · Staff ${reward.redeemedByStaffId}` : ""}
+                          {reward.redeemedAtLocation ? ` · ${reward.redeemedAtLocation}` : ""}
+                        </small>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
         )}
 
@@ -1089,7 +1350,7 @@ export default function StaffPage() {
             {walletMessage && <p style={styles.message}>{walletMessage}</p>}
 
             <div style={styles.walletActions}>
-                            <button
+              <button
                 type="button"
                 style={styles.walletActionButton}
                 onClick={() => {
