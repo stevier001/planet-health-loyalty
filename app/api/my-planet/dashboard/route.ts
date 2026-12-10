@@ -262,27 +262,22 @@ export async function GET(request: NextRequest) {
       ? null
       : allowance! - used!;
 
-    // 4. Read the separate six-stamp reward card.
+    // 4. Keep the legacy card data temporarily compatible
+    // while the customer-facing page is updated separately.
 
     const parsedCardStamps = parseNonNegativeInteger(
       customer.loyaltyCardStamps?.value
     );
 
     const cardStamps = parsedCardStamps ?? 0;
-
-    // Keep the old stamps property temporarily compatible with
-    // existing customer-facing components.
-    // New components should use cardStamps instead.
-
     const stamps = cardStamps;
-
-    // Retain the legacy value for migration diagnostics only.
 
     const legacyStamps = parseNonNegativeInteger(
       customer.loyaltyStamps?.value
     );
 
-    // 5. Retrieve the six rewards configured by the owner.
+    // 5. Retrieve the existing legacy rewards temporarily.
+    // The old card display will be removed from the page in the next step.
 
     const rewardsResponse = await fetch(
       `${baseUrl}/rest/v1/loyalty_rewards?select=stamp_number,reward_name,reward_description,is_active&order=stamp_number.asc`,
@@ -316,7 +311,132 @@ export async function GET(request: NextRequest) {
         }))
       : [];
 
-    // 6. Retrieve the existing wallet account.
+    // 6. Retrieve the customer's Visit Rewards cycle history.
+
+    const cyclesResponse = await fetch(
+      `${baseUrl}/rest/v1/loyalty_visit_cycles?customer_id=eq.${encodeURIComponent(customerGid)}&select=id,cycle_number,visits_count,started_at,completed_at&order=cycle_number.desc`,
+      {
+        headers: supabaseHeaders,
+        cache: "no-store",
+      }
+    );
+
+    if (!cyclesResponse.ok) {
+      console.error(
+        "My Planet Visit Rewards cycles lookup failed:",
+        await cyclesResponse.text()
+      );
+      throw new Error("Could not retrieve Visit Rewards progress");
+    }
+
+    const cyclesData = await cyclesResponse.json();
+
+    const cycles = Array.isArray(cyclesData)
+      ? cyclesData
+      : [];
+
+    const activeCycleRow = cycles.find(
+      (cycle: {
+        completed_at: string | null;
+      }) => cycle.completed_at === null
+    );
+
+    const activeVisits = activeCycleRow
+      ? Number(activeCycleRow.visits_count) || 0
+      : 0;
+
+    const activeCycle = {
+      id: activeCycleRow?.id || null,
+      cycleNumber: activeCycleRow
+        ? Number(activeCycleRow.cycle_number) || 0
+        : 0,
+      visitsCount: activeVisits,
+      visitsRemaining: Math.max(0, 9 - activeVisits),
+      startedAt: activeCycleRow?.started_at || null,
+    };
+
+    // 7. Retrieve all earned Visit Rewards for this customer's cycles.
+
+    const cycleIds = cycles
+      .map((cycle: { id: string }) => cycle.id)
+      .filter((id: string) => typeof id === "string" && id.length > 0);
+
+    let visitRewardsData: unknown[] = [];
+
+    if (cycleIds.length > 0) {
+      const cycleFilter = `in.(${cycleIds.join(",")})`;
+
+      const visitRewardsResponse = await fetch(
+        `${baseUrl}/rest/v1/loyalty_reward_instances?cycle_id=${encodeURIComponent(cycleFilter)}&select=id,cycle_id,visit_id,milestone,reward_name_snapshot,reward_description_snapshot,status,unlocked_at,redeemed_at,redeemed_by_staff_id,redeemed_at_location&order=unlocked_at.asc`,
+        {
+          headers: supabaseHeaders,
+          cache: "no-store",
+        }
+      );
+
+      if (!visitRewardsResponse.ok) {
+        console.error(
+          "My Planet Visit Rewards lookup failed:",
+          await visitRewardsResponse.text()
+        );
+        throw new Error("Could not retrieve earned Visit Rewards");
+      }
+
+      const result = await visitRewardsResponse.json();
+
+      visitRewardsData = Array.isArray(result)
+        ? result
+        : [];
+    }
+
+    // Map each reward to its cycle number.
+
+    const cycleNumberById = new Map(
+      cycles.map((cycle: {
+        id: string;
+        cycle_number: number;
+      }) => [
+        cycle.id,
+        Number(cycle.cycle_number) || 0,
+      ])
+    );
+
+    const visitRewards = visitRewardsData.map((reward: {
+      id: string;
+      cycle_id: string;
+      visit_id: string;
+      milestone: number;
+      reward_name_snapshot: string;
+      reward_description_snapshot: string;
+      status: string;
+      unlocked_at: string;
+      redeemed_at: string | null;
+      redeemed_by_staff_id: number | null;
+      redeemed_at_location: string | null;
+    }) => ({
+      id: reward.id,
+      cycleId: reward.cycle_id,
+      cycleNumber: cycleNumberById.get(reward.cycle_id) || 0,
+      visitId: reward.visit_id,
+      milestone: Number(reward.milestone),
+      name: reward.reward_name_snapshot || "",
+      description: reward.reward_description_snapshot || "",
+      status: reward.status,
+      unlockedAt: reward.unlocked_at,
+      redeemedAt: reward.redeemed_at,
+      redeemedByStaffId: reward.redeemed_by_staff_id,
+      redeemedAtLocation: reward.redeemed_at_location,
+    }));
+
+    const availableRewards = visitRewards.filter(
+      (reward: { status: string }) => reward.status === "available"
+    );
+
+    const redeemedRewards = visitRewards.filter(
+      (reward: { status: string }) => reward.status === "redeemed"
+    );
+
+    // 8. Retrieve the existing wallet account.
 
     const accountResponse = await fetch(
       `${baseUrl}/rest/v1/wallet_accounts?customer_id=eq.${encodeURIComponent(customerGid)}&select=balance_pence,currency`,
@@ -337,7 +457,7 @@ export async function GET(request: NextRequest) {
       currency: "GBP",
     };
 
-    // 7. Retrieve the customer's recent wallet transactions.
+    // 9. Retrieve the customer's recent wallet transactions.
 
     const transactionsResponse = await fetch(
       `${baseUrl}/rest/v1/wallet_transactions?customer_id=eq.${encodeURIComponent(customerGid)}&select=id,transaction_type,amount_pence,balance_after_pence,description,reference,created_at&order=created_at.desc&limit=50`,
@@ -353,7 +473,7 @@ export async function GET(request: NextRequest) {
 
     const transactions = await transactionsResponse.json();
 
-    // 8. Return the customer's dashboard information.
+    // 10. Return the customer's complete dashboard information.
 
     return NextResponse.json(
       {
@@ -373,13 +493,21 @@ export async function GET(request: NextRequest) {
           available,
           needsMigration,
 
+          // Temporary compatibility fields.
+          // These will no longer be displayed when the page is updated.
           cardStamps,
           stamps,
           target: 6,
           rewardUnlocked: cardStamps >= 6,
-
           legacyStamps,
           rewards,
+        },
+
+        visitRewards: {
+          activeCycle,
+          rewards: visitRewards,
+          availableRewards,
+          redeemedRewards,
         },
 
         wallet: {
