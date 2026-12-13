@@ -7,11 +7,6 @@ type Customer = {
   firstName: string;
   lastName: string;
   email: string;
-  stamps: number;
-  allowance: number | null;
-  used: number | null;
-  available: number | null;
-  needsMigration: boolean;
 };
 
 type WalletTransaction = {
@@ -67,7 +62,6 @@ export default function StaffPage() {
   const [activeVisitCycle, setActiveVisitCycle] = useState<VisitCycle | null>(null);
   const [visitRewards, setVisitRewards] = useState<VisitReward[]>([]);
   const [redeemingVisitRewardId, setRedeemingVisitRewardId] = useState<string | null>(null);
-  const [useStampLoading, setUseStampLoading] = useState(false);
   const [message, setMessage] = useState("");
 
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -518,71 +512,7 @@ export default function StaffPage() {
       setRedeemingVisitRewardId(null);
     }
   }
-
-  // Use one stamp from the customer's allowance.
-  async function useStamp() {
-    if (
-      !selected ||
-      useStampLoading ||
-      selected.needsMigration ||
-      selected.available === null ||
-      selected.available < 1
-    ) return;
-
-    const confirmed = window.confirm(
-      "Use 1 stamp from this customer's available allowance?"
-    );
-
-    if (!confirmed) return;
-
-    setUseStampLoading(true);
-    setError("");
-    setMessage("");
-
-    try {
-      const response = await fetch("/api/use-stamp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customerId: selected.id }),
-      });
-
-      const data = await response.json();
-
-      if (response.status === 401) {
-        setAuthenticated(false);
-        setError("Your staff session has expired. Please log in again.");
-        return;
-      }
-
-      if (!response.ok || !data.success) {
-        setError(data.message || "Unable to use stamp.");
-        return;
-      }
-
-      const updatedCustomer = {
-        ...selected,
-        allowance: data.allowance ?? selected.allowance,
-        used: data.used ?? selected.used,
-        available: data.available ?? selected.available,
-        stamps: data.available ?? selected.available ?? selected.stamps,
-      };
-
-      setSelected(updatedCustomer);
-      setCustomers((current) =>
-        current.map((customer) =>
-          customer.id === updatedCustomer.id ? updatedCustomer : customer
-        )
-      );
-
-      setMessage(data.message || "One stamp successfully used.");
-    } catch {
-      setError("Unable to use stamp. Please try again.");
-    } finally {
-      setUseStampLoading(false);
-    }
-  }
-
-  async function processWalletTransaction(
+    async function processWalletTransaction(
     e: React.FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
@@ -916,12 +846,6 @@ export default function StaffPage() {
                     <br />
                     <small>{customer.email}</small>
                   </span>
-
-                  <span style={styles.customerStamps}>
-                    {customer.needsMigration
-                      ? "MIGRATION REQUIRED"
-                      : `${customer.available} AVAILABLE`}
-                  </span>
                 </button>
               ))}
             </div>
@@ -936,58 +860,6 @@ export default function StaffPage() {
               {selected.firstName} {selected.lastName}
             </h2>
             <p style={styles.smallText}>{selected.email}</p>
-
-            <div style={styles.stampCard}>
-              <div style={styles.eyebrow}>STAMP ALLOWANCE</div>
-
-              {selected.needsMigration ? (
-                <div style={styles.migrationNotice}>
-                  <strong>LOYALTY SETUP REQUIRED</strong>
-                  <p style={styles.smallText}>
-                    This customer's allowance has not been migrated yet.
-                    Do not use or adjust their allowance until an owner has
-                    completed the migration.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div style={styles.balanceGrid}>
-                    <div style={styles.balanceTile}>
-                      <small style={{ color: "#777777", fontSize: 9, fontWeight: 800 }}>ALLOWANCE</small>
-                      <strong style={{ fontSize: 25 }}>{selected.allowance}</strong>
-                    </div>
-                    <div style={styles.balanceTile}>
-                      <small style={{ color: "#777777", fontSize: 9, fontWeight: 800 }}>USED</small>
-                      <strong style={{ fontSize: 25 }}>{selected.used}</strong>
-                    </div>
-                    <div style={styles.balanceTile}>
-                      <small style={{ color: "#777777", fontSize: 9, fontWeight: 800 }}>AVAILABLE</small>
-                      <strong style={{ fontSize: 25 }}>{selected.available}</strong>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    style={styles.useStampButton}
-                    onClick={useStamp}
-                    disabled={
-                      useStampLoading ||
-                      selected.available === null ||
-                      selected.available < 1
-                    }
-                  >
-                    {useStampLoading ? "PROCESSING..." : "USE 1 STAMP"}
-                  </button>
-
-                  {selected.available === 0 && (
-                    <p style={styles.smallText}>
-                      No stamps are currently available in this allowance.
-                    </p>
-                  )}
-                </>
-              )}
-
-            </div>
 
             <div style={styles.rewardDivider} />
 
@@ -1162,8 +1034,7 @@ export default function StaffPage() {
             </div>
           </section>
         )}
-
-        {/* CUSTOMER WALLET */}
+                {/* CUSTOMER WALLET */}
         {selected && (
           <section style={styles.walletCard}>
             <div style={styles.walletHeader}>
@@ -1517,57 +1388,6 @@ const styles: Record<string, React.CSSProperties> = {
     border: "2px solid #45e017",
     background: "#F7FFF3",
   },
-  customerStamps: {
-    fontSize: 13,
-    fontWeight: 900,
-    color: "#269900",
-    whiteSpace: "nowrap",
-  },
-  stampCard: {
-    background: "#F8F6F3",
-    border: "1px solid #EAE5DF",
-    borderRadius: 14,
-    padding: 18,
-    marginTop: 18,
-  },
-  balanceGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-    gap: 8,
-    margin: "16px 0",
-  },
-  balanceTile: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 6,
-    padding: "13px 10px",
-    background: "#FFFFFF",
-    border: "1px solid #E0DAD3",
-    borderRadius: 10,
-  },
-  migrationNotice: {
-    padding: 14,
-    background: "#FFF7E6",
-    border: "1px solid #F2D49A",
-    borderRadius: 10,
-    color: "#805500",
-    fontSize: 12,
-    lineHeight: 1.5,
-  },
-  useStampButton: {
-    display: "block",
-    width: "100%",
-    background: "#111111",
-    color: "#FFFFFF",
-    border: "none",
-    borderRadius: 9,
-    padding: "15px",
-    fontSize: 11,
-    fontWeight: 900,
-    letterSpacing: 1,
-    cursor: "pointer",
-    marginTop: 8,
-  },
   rewardDivider: {
     height: 1,
     background: "#E0DAD3",
@@ -1700,3 +1520,5 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#555555",
   },
 };
+
+    
