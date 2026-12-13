@@ -10,6 +10,7 @@ const MAX_REWARD_STAMPS = 6;
 const MAX_BULK_CUSTOMERS = 500;
 const MAX_CARD_ADJUSTMENT = 1000;
 const ALLOWED_ADJUSTMENTS = [6, 9, 12];
+const VISIT_REWARD_MILESTONES = [3, 6, 9];
 
 type LoyaltyState = {
   allowance: number;
@@ -448,7 +449,6 @@ async function recordActivity(
   }
 }
 
-
 /**
  * GET
  * Retrieve the three owner-controlled Visit Rewards.
@@ -513,7 +513,7 @@ export async function PATCH(request: NextRequest) {
     const rewardDescription = body.rewardDescription;
     const isActive = body.isActive;
 
-    if (![3, 6, 9].includes(milestone)) {
+    if (!VISIT_REWARD_MILESTONES.includes(milestone)) {
       return jsonError("Milestone must be 3, 6 or 9.");
     }
 
@@ -590,130 +590,6 @@ export async function PATCH(request: NextRequest) {
         success: false,
         message: "Unable to update Visit Rewards.",
       },
-      { status: 500 }
-    );
-  }
-}
-
-export async function GET(request: NextRequest) {
-  try {
-    if (!verifyOwnerSession(request)) {
-      return jsonError("Owner access required", 401);
-    }
-
-    const { baseUrl, key } = getDatabaseSettings();
-
-    const response = await fetch(
-      `${baseUrl}/rest/v1/loyalty_rewards?select=*&order=stamp_number.asc`,
-      {
-        headers: databaseHeaders(key),
-        cache: "no-store",
-      }
-    );
-
-    if (!response.ok) {
-      console.error("Rewards lookup failed:", await response.text());
-      throw new Error("Unable to load rewards");
-    }
-
-    return NextResponse.json({
-      success: true,
-      rewards: await response.json(),
-    });
-  } catch (error) {
-    console.error("Owners loyalty GET error:", error);
-
-    return NextResponse.json(
-      { success: false, message: "Unable to load loyalty rewards." },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * PATCH
- * Update one of the six rewards.
- */
-export async function PATCH(request: NextRequest) {
-  try {
-    if (!verifyOwnerSession(request)) {
-      return jsonError("Owner access required", 401);
-    }
-
-    const body = await request.json();
-
-    const stampNumber = Number(body.stampNumber);
-    const rewardName = body.rewardName;
-    const rewardDescription = body.rewardDescription;
-    const isActive = body.isActive;
-
-    if (
-      !Number.isInteger(stampNumber) ||
-      stampNumber < 1 ||
-      stampNumber > MAX_REWARD_STAMPS
-    ) {
-      return jsonError("Invalid stamp number");
-    }
-
-    if (typeof rewardName !== "string" || rewardName.length > 120) {
-      return jsonError("Reward name must be 120 characters or fewer");
-    }
-
-    if (
-      typeof rewardDescription !== "string" ||
-      rewardDescription.length > 500
-    ) {
-      return jsonError(
-        "Reward description must be 500 characters or fewer"
-      );
-    }
-
-    if (typeof isActive !== "boolean") {
-      return jsonError("Invalid reward status");
-    }
-
-    const { baseUrl, key } = getDatabaseSettings();
-
-    const updateUrl = new URL(`${baseUrl}/rest/v1/loyalty_rewards`);
-    updateUrl.searchParams.set("stamp_number", `eq.${stampNumber}`);
-
-    const response = await fetch(updateUrl.toString(), {
-      method: "PATCH",
-      headers: {
-        ...databaseHeaders(key),
-        Prefer: "return=representation",
-      },
-      body: JSON.stringify({
-        reward_name: rewardName.trim(),
-        reward_description: rewardDescription.trim(),
-        is_active: isActive,
-        updated_at: new Date().toISOString(),
-        updated_by: "owners_dashboard",
-      }),
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      console.error("Reward update failed:", await response.text());
-      throw new Error("Unable to update reward");
-    }
-
-    const updatedRewards = await response.json();
-
-    if (!updatedRewards.length) {
-      return jsonError("Reward not found", 404);
-    }
-
-    return NextResponse.json({
-      success: true,
-      reward: updatedRewards[0],
-      message: "Reward updated successfully.",
-    });
-  } catch (error) {
-    console.error("Owners loyalty PATCH error:", error);
-
-    return NextResponse.json(
-      { success: false, message: "Unable to update loyalty rewards." },
       { status: 500 }
     );
   }
