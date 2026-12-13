@@ -354,7 +354,7 @@ export default function MyPlanetPage() {
               (reward) => reward.milestone === milestone
             );
 
-            const unlocked = Boolean(unlockedReward) || visits >= milestone;
+            const unlocked = Boolean(unlockedReward);
 
             const reached = visits >= milestone;
 
