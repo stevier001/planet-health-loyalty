@@ -831,18 +831,21 @@ function ActivityChart({
   const maxValue = Math.max(1, ...values);
 
   const chartWidth = 760;
-  const chartHeight = 230;
-  const left = 45;
-  const right = 12;
-  const top = 18;
-  const bottom = 42;
+  const chartHeight = 250;
+  const left = 48;
+  const right = 16;
+  const top = 35;
+  const bottom = 45;
 
   const plotWidth = chartWidth - left - right;
   const plotHeight = chartHeight - top - bottom;
 
-  const slotWidth = data.length > 0
-    ? plotWidth / data.length
-    : plotWidth;
+  // Use evenly spaced whole-number intervals on the vertical axis.
+  const tickStep = Math.max(1, Math.ceil(maxValue / 4));
+  const axisMax = tickStep * 4;
+
+  const slotWidth =
+    data.length > 0 ? plotWidth / data.length : plotWidth;
 
   const barWidth = Math.max(
     3,
@@ -852,7 +855,10 @@ function ActivityChart({
   const labelInterval =
     data.length > 20 ? 5 : data.length > 12 ? 2 : 1;
 
-  const midValue = Math.ceil(maxValue / 2);
+  const total = values.reduce(
+    (sum, value) => sum + value,
+    0
+  );
 
   return (
     <div style={styles.chartCard}>
@@ -863,38 +869,43 @@ function ActivityChart({
         </div>
 
         <div style={styles.chartTotal}>
-          {values.reduce((sum, value) => sum + value, 0)}
+          {total.toLocaleString("en-GB")}
         </div>
       </div>
+
       <div style={styles.chartScroller}>
         <svg
           viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           width="100%"
           role="img"
-          aria-label={`${title} activity bar chart`}
+          aria-label={`${title} activity bar chart. Total: ${total}`}
           style={styles.chartSvg}
         >
-          {[0, midValue, maxValue].map((value, index) => {
-            const y = top + plotHeight -
-              (value / maxValue) * plotHeight;
+          {/* VERTICAL SCALE AND GRIDLINES */}
+          {[0, 1, 2, 3, 4].map((step) => {
+            const value = tickStep * step;
+
+            const y =
+              top + plotHeight -
+              (value / axisMax) * plotHeight;
 
             return (
-              <g key={index}>
+              <g key={step}>
                 <line
                   x1={left}
                   y1={y}
                   x2={chartWidth - right}
                   y2={y}
-                  stroke="#e5e5e5"
+                  stroke="#E5E5E5"
                   strokeWidth="1"
                 />
 
                 <text
-                  x={left - 9}
+                  x={left - 10}
                   y={y + 4}
                   fontSize="11"
                   textAnchor="end"
-                  fill="#777"
+                  fill="#777777"
                 >
                   {value}
                 </text>
@@ -902,11 +913,12 @@ function ActivityChart({
             );
           })}
 
+          {/* GREEN ACTIVITY BARS */}
           {data.map((item, index) => {
             const value = item[dataKey];
 
             const barHeight =
-              (value / maxValue) * plotHeight;
+              (value / axisMax) * plotHeight;
 
             const x =
               left +
@@ -916,12 +928,13 @@ function ActivityChart({
             const y =
               top + plotHeight - barHeight;
 
-            const showLabel =
+            const showDate =
               index % labelInterval === 0 ||
               index === data.length - 1;
 
             return (
               <g key={`${item.label}-${index}`}>
+                {/* BAR */}
                 <rect
                   x={x}
                   y={value > 0 ? y : top + plotHeight - 2}
@@ -929,15 +942,34 @@ function ActivityChart({
                   height={value > 0 ? barHeight : 2}
                   rx="2"
                   fill="#B4FF00"
-                />
+                >
+                  <title>
+                    {`${title}\nDate: ${item.label}\nExact total: ${value}`}
+                  </title>
+                </rect>
 
-                {showLabel && (
+                {/* EXACT NUMBER ABOVE EACH NON-ZERO BAR */}
+                {value > 0 && (
                   <text
                     x={x + barWidth / 2}
-                    y={chartHeight - 12}
+                    y={Math.max(top - 15, y - 8)}
+                    fontSize="11"
+                    fontWeight="bold"
+                    textAnchor="middle"
+                    fill="#111111"
+                  >
+                    {value}
+                  </text>
+                )}
+
+                {/* DATE UNDER THE BAR */}
+                {showDate && (
+                  <text
+                    x={x + barWidth / 2}
+                    y={chartHeight - 13}
                     fontSize="10"
                     textAnchor="middle"
-                    fill="#777"
+                    fill="#777777"
                   >
                     {item.label}
                   </text>
