@@ -222,6 +222,12 @@ export default function MyPlanetPage() {
 
   const progressPercentage = (visits / 9) * 100;
 
+  // Available rewards appear first. Redeemed rewards remain in history.
+  const orderedRewards = [
+    ...availableRewards,
+    ...redeemedRewards,
+  ];
+
   return (
     <main style={styles.page}>
       <header style={styles.header}>
@@ -355,8 +361,12 @@ export default function MyPlanetPage() {
             );
 
             const unlocked = Boolean(unlockedReward);
-
             const reached = visits >= milestone;
+
+            const visitsToMilestone = Math.max(
+              0,
+              milestone - visits
+            );
 
             return (
               <div
@@ -376,8 +386,10 @@ export default function MyPlanetPage() {
                   <span>
                     {unlocked
                       ? "Reward unlocked"
-                      : `${milestone - visits} ${
-                          milestone - visits === 1 ? "visit" : "visits"
+                      : reached
+                      ? "Milestone reached"
+                      : `${visitsToMilestone} ${
+                          visitsToMilestone === 1 ? "visit" : "visits"
                         } to go`}
                   </span>
                 </div>
@@ -385,10 +397,14 @@ export default function MyPlanetPage() {
                 <div
                   style={{
                     ...styles.milestoneStatus,
-                    ...(unlocked ? styles.milestoneStatusReached : {}),
+                    ...(reached ? styles.milestoneStatusReached : {}),
                   }}
                 >
-                  {unlocked ? "UNLOCKED" : "LOCKED"}
+                  {unlocked
+                    ? "UNLOCKED"
+                    : reached
+                    ? "REACHED"
+                    : "LOCKED"}
                 </div>
               </div>
             );
@@ -448,72 +464,80 @@ export default function MyPlanetPage() {
           </div>
         ) : (
           <div style={styles.rewardList}>
-            {allRewards.map((reward) => {
+            {orderedRewards.map((reward, index) => {
               const redeemed = reward.status === "redeemed";
 
               return (
-                <div
-                  key={reward.id}
-                  style={{
-                    ...styles.rewardCard,
-                    ...(redeemed ? styles.rewardCardRedeemed : {}),
-                  }}
-                >
-                  <div style={styles.rewardTop}>
-                    <span style={styles.rewardStamp}>
-                      {reward.milestone} VISIT REWARD
-                    </span>
+                <div key={reward.id}>
+                  {index === availableRewards.length &&
+                    redeemedRewards.length > 0 && (
+                      <h3 style={styles.rewardHistoryHeading}>
+                        Reward history
+                      </h3>
+                    )}
 
-                    <span
-                      style={{
-                        ...styles.rewardStatus,
-                        ...(redeemed
-                          ? styles.rewardRedeemed
-                          : styles.rewardAvailable),
-                      }}
-                    >
-                      {redeemed ? "REDEEMED" : "READY TO ENJOY"}
-                    </span>
+                  <div
+                    style={{
+                      ...styles.rewardCard,
+                      ...(redeemed ? styles.rewardCardRedeemed : {}),
+                    }}
+                  >
+                    <div style={styles.rewardTop}>
+                      <span style={styles.rewardStamp}>
+                        {reward.milestone} VISIT REWARD
+                      </span>
+
+                      <span
+                        style={{
+                          ...styles.rewardStatus,
+                          ...(redeemed
+                            ? styles.rewardRedeemed
+                            : styles.rewardAvailable),
+                        }}
+                      >
+                        {redeemed ? "REDEEMED" : "READY TO ENJOY"}
+                      </span>
+                    </div>
+
+                    <h3 style={styles.rewardName}>
+                      {reward.name || "Your Planet Health reward"}
+                    </h3>
+
+                    {reward.description && (
+                      <p style={styles.rewardDescription}>
+                        {reward.description}
+                      </p>
+                    )}
+
+                    <div style={styles.rewardDetails}>
+                      <span>
+                        Cycle {reward.cycleNumber}
+                      </span>
+
+                      <span>
+                        Unlocked {formatDate(reward.unlockedAt)}
+                      </span>
+                    </div>
+
+                    {redeemed && reward.redeemedAt && (
+                      <p style={styles.redeemedNote}>
+                        Redeemed on {formatDate(reward.redeemedAt)}
+                      </p>
+                    )}
+
+                    {redeemed && reward.redeemedAtLocation && (
+                      <p style={styles.redeemedNote}>
+                        {reward.redeemedAtLocation}
+                      </p>
+                    )}
+
+                    {!redeemed && (
+                      <p style={styles.availableNote}>
+                        Show this reward to a member of the Planet
+                        Health team when you're ready to redeem it.
+                      </p>
+                    )}
                   </div>
-
-                  <h3 style={styles.rewardName}>
-                    {reward.name || "Your Planet Health reward"}
-                  </h3>
-
-                  {reward.description && (
-                    <p style={styles.rewardDescription}>
-                      {reward.description}
-                    </p>
-                  )}
-
-                  <div style={styles.rewardDetails}>
-                    <span>
-                      Cycle {reward.cycleNumber}
-                    </span>
-
-                    <span>
-                      Unlocked {formatDate(reward.unlockedAt)}
-                    </span>
-                  </div>
-
-                  {redeemed && reward.redeemedAt && (
-                    <p style={styles.redeemedNote}>
-                      Redeemed on {formatDate(reward.redeemedAt)}
-                    </p>
-                  )}
-
-                  {redeemed && reward.redeemedAtLocation && (
-                    <p style={styles.redeemedNote}>
-                      {reward.redeemedAtLocation}
-                    </p>
-                  )}
-
-                  {!redeemed && (
-                    <p style={styles.availableNote}>
-                      Show this reward to a member of the Planet
-                      Health team when you're ready to redeem it.
-                    </p>
-                  )}
                 </div>
               );
             })}
@@ -530,7 +554,7 @@ export default function MyPlanetPage() {
         )}
       </section>
 
-      {/* PLANET WALLET */}
+      {/* PLANET WALLET — UNCHANGED */}
 
       <section style={styles.wallet}>
         <div>
@@ -553,7 +577,7 @@ export default function MyPlanetPage() {
         </a>
       </section>
 
-      {/* RECENT ACTIVITY */}
+      {/* RECENT ACTIVITY — UNCHANGED */}
 
       <section style={styles.section}>
         <div style={styles.sectionHeading}>
@@ -591,17 +615,17 @@ export default function MyPlanetPage() {
         )}
       </section>
 
-      {/* BIRTHDAY REWARDS */}
+      {/* BIRTHDAY REWARDS — UNCHANGED */}
 
       <BirthdayCard
         dateOfBirth={customer.dateOfBirth || null}
       />
 
-      {/* THE 10 SECOND CHALLENGE */}
+      {/* THE 10 SECOND CHALLENGE — UNCHANGED */}
 
       <GameChallenge />
 
-      {/* SPIN THE WHEEL */}
+      {/* SPIN THE WHEEL — UNCHANGED */}
 
       <div style={{ marginTop: "24px" }}>
         <SpinWheel />
@@ -820,6 +844,14 @@ const styles: Record<string, React.CSSProperties> = {
   rewardList: {
     display: "grid",
     gap: "12px",
+  },
+  rewardHistoryHeading: {
+    fontSize: "14px",
+    fontWeight: 900,
+    textTransform: "uppercase",
+    letterSpacing: "1px",
+    color: "#77716B",
+    margin: "18px 0 0",
   },
   rewardCard: {
     background: "#FFFFFF",
