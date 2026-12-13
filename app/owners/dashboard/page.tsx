@@ -8,21 +8,13 @@ import BirthdayManagement from "./birthday-management";
 import StaffManagement from "./staff-management";
 import WalletAnalytics from "./wallet-analytics";
 import StaffActivityHistory from "./staff-activity-history";
-import CustomerStampManagement from "./customer-stamp-management";
 
 type Customer = {
   id: string;
   name: string;
   email: string;
-  stamps: number;
-  allowance: number | null;
-  used: number | null;
-  available: number | null;
   cardStamps: number | null;
   cardStampTarget: number | null;
-  needsMigration: boolean;
-  cardStampsNeedsMigration: boolean;
-  legacyStamps: number | null;
   loyaltyMember: boolean;
   dateOfBirth: string | null;
 };
@@ -92,8 +84,8 @@ const METRICS: {
   },
   {
     key: "reward_unlocked",
-    label: "REWARDS UNLOCKED",
-    description: "Customers reaching their selected reward-card target",
+    label: "REWARD UNLOCK EVENTS",
+    description: "Historical reward-unlock events recorded during this period",
   },
   {
     key: "reward_redeemed",
@@ -209,51 +201,6 @@ export default function OwnersDashboard() {
       customers: current.customers.map((customer) =>
         customer.id === customerId
           ? { ...customer, dateOfBirth }
-          : customer
-      ),
-    }));
-  }
-
-  // Update allowance values without changing reward-card stamps.
-  function updateCustomerStamps(
-    customerId: string,
-    available: number,
-    allowance?: number,
-    used?: number
-  ) {
-    setData((current) => ({
-      ...current,
-      customers: current.customers.map((customer) =>
-        customer.id === customerId
-          ? {
-              ...customer,
-              stamps: available,
-              available,
-              ...(allowance !== undefined
-                ? { allowance }
-                : {}),
-              ...(used !== undefined ? { used } : {}),
-            }
-          : customer
-      ),
-    }));
-  }
-
-  // Update reward-card stamps without changing allowance or used stamps.
-  function updateCustomerCardStamps(
-    customerId: string,
-    cardStamps: number
-  ) {
-    setData((current) => ({
-      ...current,
-      customers: current.customers.map((customer) =>
-        customer.id === customerId
-          ? {
-              ...customer,
-              cardStamps,
-              cardStampTarget: REWARD_CARD_TARGET,
-              cardStampsNeedsMigration: false,
-            }
           : customer
       ),
     }));
@@ -407,30 +354,11 @@ export default function OwnersDashboard() {
     // Timer and activity listeners are installed once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const loyaltyCustomers = data.customers.filter(
+    const loyaltyCustomers = data.customers.filter(
     (customer) => customer.loyaltyMember
   );
 
   const totalCustomers = data.totalLoyaltyMembers;
-
-  const totalAllowance = loyaltyCustomers.reduce(
-    (total, customer) =>
-      total + (typeof customer.allowance === "number" ? customer.allowance : 0),
-    0
-  );
-
-  const totalUsed = loyaltyCustomers.reduce(
-    (total, customer) =>
-      total + (typeof customer.used === "number" ? customer.used : 0),
-    0
-  );
-
-  const totalAvailable = loyaltyCustomers.reduce(
-    (total, customer) =>
-      total + (typeof customer.available === "number" ? customer.available : 0),
-    0
-  );
 
   const totalCardStamps = loyaltyCustomers.reduce(
     (total, customer) =>
@@ -447,11 +375,6 @@ export default function OwnersDashboard() {
       customer.cardStamps >= target
     );
   }).length;
-
-  const customersNeedingMigration = loyaltyCustomers.filter(
-    (customer) =>
-      customer.needsMigration || customer.cardStampsNeedsMigration
-  ).length;
 
   const recentStamps = data.activity.filter(
     (item) => item.event_type === "stamp_awarded"
@@ -520,7 +443,8 @@ export default function OwnersDashboard() {
 
     return styles.active;
   }
-    return (
+
+  return (
     <main style={styles.page}>
       <div style={styles.container}>
         <header style={styles.header}>
@@ -580,21 +504,6 @@ export default function OwnersDashboard() {
               />
 
               <StatCard
-                label="TOTAL STAMP ALLOWANCE"
-                value={totalAllowance}
-              />
-
-              <StatCard
-                label="ALLOWANCE STAMPS USED"
-                value={totalUsed}
-              />
-
-              <StatCard
-                label="ALLOWANCE STAMPS AVAILABLE"
-                value={totalAvailable}
-              />
-
-              <StatCard
                 label="REWARD CARD STAMPS"
                 value={totalCardStamps}
               />
@@ -610,13 +519,8 @@ export default function OwnersDashboard() {
               />
 
               <StatCard
-                label="REWARDS UNLOCKED"
+                label="CUSTOMERS AT REWARD TARGET"
                 value={rewardsUnlocked}
-              />
-
-              <StatCard
-                label="CUSTOMERS NEEDING MIGRATION"
-                value={customersNeedingMigration}
               />
 
               <StatCard
@@ -743,13 +647,6 @@ export default function OwnersDashboard() {
               onUpdated={updateCustomerBirthday}
             />
 
-            {/* CUSTOMER STAMP MANAGEMENT */}
-            <CustomerStampManagement
-              customers={loyaltyCustomers}
-              onUpdated={updateCustomerStamps}
-              onCardStampsUpdated={updateCustomerCardStamps}
-            />
-
             {/* LOYALTY & REWARDS MANAGEMENT */}
             <div style={{ marginTop: "24px" }}>
               <LoyaltyRewardsManagement />
@@ -782,9 +679,6 @@ export default function OwnersDashboard() {
                     <tr>
                       <th style={styles.th}>CUSTOMER</th>
                       <th style={styles.th}>EMAIL</th>
-                      <th style={styles.th}>ALLOWANCE</th>
-                      <th style={styles.th}>USED</th>
-                      <th style={styles.th}>AVAILABLE</th>
                       <th style={styles.th}>REWARD CARD</th>
                       <th style={styles.th}>STATUS</th>
                     </tr>
@@ -809,24 +703,6 @@ export default function OwnersDashboard() {
                           </td>
 
                           <td style={styles.td}>
-                            {typeof customer.allowance === "number"
-                              ? customer.allowance
-                              : "—"}
-                          </td>
-
-                          <td style={styles.td}>
-                            {typeof customer.used === "number"
-                              ? customer.used
-                              : "—"}
-                          </td>
-
-                          <td style={styles.td}>
-                            {typeof customer.available === "number"
-                              ? customer.available
-                              : "—"}
-                          </td>
-
-                          <td style={styles.td}>
                             {typeof customer.cardStamps === "number"
                               ? `${customer.cardStamps} / ${cardTarget ?? "—"}`
                               : "—"}
@@ -835,20 +711,14 @@ export default function OwnersDashboard() {
                           <td style={styles.td}>
                             <span
                               style={
-                                customer.needsMigration ||
-                                customer.cardStampsNeedsMigration
-                                  ? styles.scanned
-                                  : rewardUnlocked
-                                    ? styles.reward
-                                    : styles.active
+                                rewardUnlocked
+                                  ? styles.reward
+                                  : styles.active
                               }
                             >
-                              {customer.needsMigration ||
-                              customer.cardStampsNeedsMigration
-                                ? "NEEDS MIGRATION"
-                                : rewardUnlocked
-                                  ? "REWARD UNLOCKED"
-                                  : "ACTIVE"}
+                              {rewardUnlocked
+                                ? "REWARD TARGET REACHED"
+                                : "ACTIVE"}
                             </span>
                           </td>
                         </tr>
@@ -857,7 +727,7 @@ export default function OwnersDashboard() {
 
                     {loyaltyCustomers.length === 0 && (
                       <tr>
-                        <td style={styles.empty} colSpan={7}>
+                        <td style={styles.empty} colSpan={4}>
                           No loyalty customers found yet.
                         </td>
                       </tr>
@@ -866,8 +736,7 @@ export default function OwnersDashboard() {
                 </table>
               </div>
             </section>
-
-            {/* RECENT ACTIVITY */}
+                        {/* RECENT ACTIVITY */}
             <section style={styles.section}>
               <div style={styles.sectionHeader}>
                 <h2 style={styles.sectionTitle}>
@@ -997,7 +866,7 @@ function ActivityChart({
           {values.reduce((sum, value) => sum + value, 0)}
         </div>
       </div>
-            <div style={styles.chartScroller}>
+      <div style={styles.chartScroller}>
         <svg
           viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           width="100%"
