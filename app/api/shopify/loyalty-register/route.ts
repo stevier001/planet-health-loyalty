@@ -3,6 +3,7 @@ import * as crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 function verifyShopifyProxy(request: NextRequest): boolean {
   const params = new URL(request.url).searchParams;
@@ -96,7 +97,24 @@ function getVerifiedCustomer(request: NextRequest): string | null {
   return `gid://shopify/Customer/${customerId}`;
 }
 
-// CUSTOMER WALLET: READ ONLY
+function getSupabaseConfig() {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceKey) {
+    throw new Error("Supabase settings are missing");
+  }
+
+  return {
+    baseUrl: supabaseUrl.replace(/\/$/, ""),
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+    },
+  };
+}
+
+// CUSTOMER WALLET AND VISIT REWARDS: READ ONLY
 export async function GET(request: NextRequest) {
   try {
     const customerGid = getVerifiedCustomer(request);
@@ -108,73 +126,214 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const { baseUrl, headers } = getSupabaseConfig();
 
-    if (!supabaseUrl || !serviceKey) {
-      throw new Error("Supabase settings are missing");
-    }
+    const encodedCustomerId = encodeURIComponent(customerGid);
 
-    const baseUrl = supabaseUrl.replace(/\/$/, "");
+    // 1. Retrieve the customer's wallet account.
 
-    const headers = {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-    };
+    const accountUrl =
+      `${baseUrl}/rest/v1/wallet_accounts` +
+      `?customer_id=eq.${encodedCustomerId}` +
+      `&select=balance_pence,currency`;
 
-    const accountResponse = await fetch(
-      `${baseUrl}/rest/v1/wallet_accounts?customer_id=eq.${encodeURIComponent(customerGid)}&select=balance_pence,currency`,
-      {
+    // 2. Retrieve the customer's recent wallet transactions.
+
+    const transactionsUrl =
+      `${baseUrl}/rest/v1/wallet_transactions` +
+      `?customer_id=eq.${encodedCustomerId}` +
+      `&select=id,transaction_type,amount_pence,balance_after_pence,description,reference,created_at` +
+      `&order=created_at.desc&limit=50`;
+
+    // 3. Retrieve the customer's Visit Rewards cycles.
+
+    const cyclesUrl =
+      `${baseUrl}/rest/v1/loyalty_visit_cycles` +
+      `?customer_id=eq.${encodedCustomerId}` +
+      `&select=id,cycle_number,visits_count,started_at,completed_at` +
+      `&order=cycle_number.desc`;
+
+    // 4. Retrieve all Visit Rewards earned by this customer.
+
+    const rewardsUrl =
+      `${baseUrl}/rest/v1/loyalty_reward_instances` +
+      `?customer_id=eq.${encodedCustomerId}` +
+      `&select=id,cycle_id,visit_id,milestone,reward_name_snapshot,reward_description_snapshot,status,unlocked_at,redeemed_at,redeemed_by_staff_id,redeemed_at_location` +
+      `&order=unlocked_at.asc`;
+
+    const [
+      accountResponse,
+      transactionsResponse,
+      cyclesResponse,
+      rewardsResponse,
+    ] = await Promise.all([
+      fetch(accountUrl, {
         headers,
         cache: "no-store",
-      }
-    );
+      }),
+      fetch(transactionsUrl, {
+        headers,
+        cache: "no-store",
+      }),
+      fetch(cyclesUrl, {
+        headers,
+        cache: "no-store",
+      }),
+      fetch(rewardsUrl, {
+        headers,
+        cache: "no-store",
+      }),
+    ]);
 
     if (!accountResponse.ok) {
       throw new Error("Could not retrieve customer wallet");
     }
 
-    const accounts = await accountResponse.json();
+    if (!transactionsResponse.ok) {
+      throw new Error("Could not retrieve wallet transactions");
+    }
+
+    if (!cyclesResponse.ok) {
+      throw new Error("Could not retrieve Visit Rewards cycles");
+    }
+
+    if (!rewardsResponse.ok) {
+      throw new Error("Could not retrieve Visit Rewards");
+    }
+
+    const [
+      accounts,
+      transactions,
+      cycles,
+      rewardInstances,
+    ] = await Promise.all([
+      accountResponse.json(),
+      transactionsResponse.json(),
+      cyclesResponse.json(),
+      rewardsResponse.json(),
+    ]);
+
+    // 5. Prepare the wallet response.
 
     const account = accounts[0] || {
       balance_pence: 0,
       currency: "GBP",
     };
 
-    const transactionsResponse = await fetch(
-      `${baseUrl}/rest/v1/wallet_transactions?customer_id=eq.${encodeURIComponent(customerGid)}&select=id,transaction_type,amount_pence,balance_after_pence,description,reference,created_at&order=created_at.desc&limit=50`,
-      {
-        headers,
-        cache: "no-store",
-      }
-    );
+    // 6. Identify the customer's active Visit Rewards cycle.
 
-    if (!transactionsResponse.ok) {
-      throw new Error("Could not retrieve wallet transactions");
+    const activeCycleRecord = Array.isArray(cycles)
+      ? cycles.find(
+          (cycle: { completed_at: string | null }) =>
+            cycle.completed_at === null
+        )
+      : null;
+
+    const activeVisits = activeCycleRecord
+      ? Number(activeCycleRecord.visits_count) || 0
+      : 0;
+
+    const activeCycle = {
+      id: activeCycleRecord?.id || null,
+      cycleNumber: activeCycleRecord
+        ? Number(activeCycleRecord.cycle_number) || 0
+        : 0,
+      visitsCount: activeVisits,
+      visitsRemaining: Math.max(0, 9 - activeVisits),
+      startedAt: activeCycleRecord?.started_at || null,
+    };
+
+    // 7. Map cycle IDs to their cycle numbers.
+
+    const cycleNumbers = new Map<string, number>();
+
+    if (Array.isArray(cycles)) {
+      for (const cycle of cycles) {
+        cycleNumbers.set(
+          String(cycle.id),
+          Number(cycle.cycle_number) || 0
+        );
+      }
     }
 
-    const transactions = await transactionsResponse.json();
+    // 8. Prepare the customer's earned rewards.
+    // Reward names and descriptions come from the snapshots saved
+    // when the reward was unlocked.
+
+    const visitRewards = Array.isArray(rewardInstances)
+      ? rewardInstances.map((reward: {
+          id: string;
+          cycle_id: string;
+          visit_id: string;
+          milestone: number;
+          reward_name_snapshot: string | null;
+          reward_description_snapshot: string | null;
+          status: string;
+          unlocked_at: string;
+          redeemed_at: string | null;
+          redeemed_by_staff_id: number | null;
+          redeemed_at_location: string | null;
+        }) => ({
+          id: reward.id,
+          cycleId: reward.cycle_id,
+          cycleNumber: cycleNumbers.get(String(reward.cycle_id)) || 0,
+          visitId: reward.visit_id,
+          milestone: Number(reward.milestone),
+          name: reward.reward_name_snapshot || "",
+          description: reward.reward_description_snapshot || "",
+          status: reward.status,
+          unlockedAt: reward.unlocked_at,
+          redeemedAt: reward.redeemed_at,
+          redeemedByStaffId: reward.redeemed_by_staff_id,
+          redeemedAtLocation: reward.redeemed_at_location,
+        }))
+      : [];
+
+    const availableRewards = visitRewards.filter(
+      (reward: { status: string }) =>
+        reward.status === "available"
+    );
+
+    const redeemedRewards = visitRewards.filter(
+      (reward: { status: string }) =>
+        reward.status === "redeemed"
+    );
+
+    // 9. Return wallet and Visit Rewards information together.
 
     return NextResponse.json(
       {
         success: true,
-        balancePence: Number(account.balance_pence),
+
+        // Existing wallet response: preserved.
+
+        balancePence: Number(account.balance_pence) || 0,
         currency: account.currency || "GBP",
         transactions,
+
+        // New Visit Rewards response.
+
+        visitRewards: {
+          activeCycle,
+          rewards: visitRewards,
+          availableRewards,
+          redeemedRewards,
+        },
       },
       {
         headers: {
           "Cache-Control": "no-store, private",
+          Pragma: "no-cache",
         },
       }
     );
   } catch (error) {
-    console.error("Customer wallet balance error:", error);
+    console.error("Customer wallet and Visit Rewards error:", error);
 
     return NextResponse.json(
       {
         success: false,
-        error: "Unable to retrieve wallet information.",
+        error: "Unable to retrieve your Planet Health information.",
       },
       { status: 500 }
     );
@@ -182,6 +341,7 @@ export async function GET(request: NextRequest) {
 }
 
 // EXISTING LOYALTY REGISTRATION: PRESERVED
+
 export async function POST(request: NextRequest) {
   try {
     const params = new URL(request.url).searchParams;
@@ -252,6 +412,7 @@ export async function POST(request: NextRequest) {
           client_secret: apiSecret,
           grant_type: "client_credentials",
         }),
+        cache: "no-store",
       }
     );
 
@@ -307,6 +468,7 @@ export async function POST(request: NextRequest) {
             ],
           },
         }),
+        cache: "no-store",
       }
     );
 
