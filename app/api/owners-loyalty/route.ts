@@ -448,10 +448,153 @@ async function recordActivity(
   }
 }
 
+
 /**
  * GET
- * Retrieve the six owner-controlled rewards.
+ * Retrieve the three owner-controlled Visit Rewards.
  */
+export async function GET(request: NextRequest) {
+  try {
+    if (!verifyOwnerSession(request)) {
+      return jsonError("Owner access required", 401);
+    }
+
+    const { baseUrl, key } = getDatabaseSettings();
+
+    const response = await fetch(
+      `${baseUrl}/rest/v1/loyalty_visit_reward_definitions?select=*&order=milestone.asc`,
+      {
+        headers: databaseHeaders(key),
+        cache: "no-store",
+      }
+    );
+
+    if (!response.ok) {
+      console.error(
+        "Visit reward definitions lookup failed:",
+        await response.text()
+      );
+      throw new Error("Unable to load Visit Rewards");
+    }
+
+    const rewards = await response.json();
+
+    return NextResponse.json({
+      success: true,
+      rewards,
+    });
+  } catch (error) {
+    console.error("Owners Visit Rewards GET error:", error);
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Unable to load Visit Rewards.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PATCH
+ * Update one of the three Visit Reward definitions.
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    if (!verifyOwnerSession(request)) {
+      return jsonError("Owner access required", 401);
+    }
+
+    const body = await request.json();
+
+    const milestone = Number(body.milestone);
+    const rewardName = body.rewardName;
+    const rewardDescription = body.rewardDescription;
+    const isActive = body.isActive;
+
+    if (![3, 6, 9].includes(milestone)) {
+      return jsonError("Milestone must be 3, 6 or 9.");
+    }
+
+    if (
+      typeof rewardName !== "string" ||
+      rewardName.trim().length === 0 ||
+      rewardName.length > 120
+    ) {
+      return jsonError(
+        "Reward name must contain between 1 and 120 characters."
+      );
+    }
+
+    if (
+      typeof rewardDescription !== "string" ||
+      rewardDescription.length > 500
+    ) {
+      return jsonError(
+        "Reward description must be 500 characters or fewer."
+      );
+    }
+
+    if (typeof isActive !== "boolean") {
+      return jsonError("Invalid reward status.");
+    }
+
+    const { baseUrl, key } = getDatabaseSettings();
+
+    const updateUrl = new URL(
+      `${baseUrl}/rest/v1/loyalty_visit_reward_definitions`
+    );
+
+    updateUrl.searchParams.set("milestone", `eq.${milestone}`);
+
+    const response = await fetch(updateUrl.toString(), {
+      method: "PATCH",
+      headers: {
+        ...databaseHeaders(key),
+        Prefer: "return=representation",
+      },
+      body: JSON.stringify({
+        reward_name: rewardName.trim(),
+        reward_description: rewardDescription.trim(),
+        is_active: isActive,
+        updated_at: new Date().toISOString(),
+      }),
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      console.error(
+        "Visit reward definition update failed:",
+        await response.text()
+      );
+      throw new Error("Unable to update Visit Reward.");
+    }
+
+    const updatedRewards = await response.json();
+
+    if (!updatedRewards.length) {
+      return jsonError("Visit Reward definition not found.", 404);
+    }
+
+    return NextResponse.json({
+      success: true,
+      reward: updatedRewards[0],
+      message: "Visit Reward updated successfully.",
+    });
+  } catch (error) {
+    console.error("Owners Visit Rewards PATCH error:", error);
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Unable to update Visit Rewards.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     if (!verifyOwnerSession(request)) {
