@@ -30,12 +30,6 @@ type Dashboard = {
     email: string;
     dateOfBirth: string | null;
   };
-  loyalty?: {
-    allowance: number | null;
-    used: number | null;
-    available: number | null;
-    needsMigration: boolean;
-  };
   visitRewards?: {
     activeCycle: {
       id: string | null;
@@ -181,7 +175,6 @@ export default function MyPlanetPage() {
   }
 
   const customer = data.customer!;
-  const loyalty = data.loyalty!;
   const wallet = data.wallet!;
 
   const visitData = data.visitRewards;
@@ -263,55 +256,6 @@ export default function MyPlanetPage() {
       </section>
 
       {error && <p style={styles.error}>{error}</p>}
-
-      {/* STAMP ALLOWANCE */}
-
-      <section style={styles.allowanceCard}>
-        <p style={styles.eyebrow}>YOUR STAMP ALLOWANCE</p>
-
-        <h2 style={styles.allowanceTitle}>
-          Your stamps. Your balance.
-        </h2>
-
-        {loyalty.needsMigration ? (
-          <div style={styles.migrationNotice}>
-            <strong>Your loyalty balance is being updated.</strong>
-
-            <p>
-              Your stamp allowance will appear here once your
-              membership records have been updated. Your Visit
-              Rewards progress is separate.
-            </p>
-          </div>
-        ) : (
-          <>
-            <div style={styles.allowanceGrid}>
-              <div style={styles.allowanceTile}>
-                <strong>{loyalty.allowance}</strong>
-                <span>ALLOWANCE</span>
-              </div>
-
-              <div style={styles.allowanceTile}>
-                <strong>{loyalty.used}</strong>
-                <span>USED</span>
-              </div>
-
-              <div style={styles.allowanceTile}>
-                <strong>{loyalty.available}</strong>
-                <span>AVAILABLE</span>
-              </div>
-            </div>
-
-            <p style={styles.allowanceNote}>
-              {loyalty.available === 0
-                ? "You've used your full stamp allowance."
-                : `${loyalty.available} ${
-                    loyalty.available === 1 ? "stamp is" : "stamps are"
-                  } available in your allowance.`}
-            </p>
-          </>
-        )}
-      </section>
 
       {/* VISIT REWARDS */}
 
@@ -675,48 +619,6 @@ const styles: Record<string, React.CSSProperties> = {
     background: "#FFFFFF",
     borderRadius: "20px",
     padding: "32px 24px",
-  },
-  allowanceCard: {
-    background: "#111111",
-    color: "#FFFFFF",
-    borderRadius: "20px",
-    padding: "24px",
-    marginBottom: "16px",
-  },
-  allowanceTitle: {
-    fontSize: "22px",
-    fontWeight: 900,
-    margin: "8px 0 18px",
-    letterSpacing: "-0.5px",
-  },
-  allowanceGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-    gap: "9px",
-    margin: "18px 0",
-  },
-  allowanceTile: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "7px",
-    padding: "13px 8px",
-    borderRadius: "12px",
-    background: "#242424",
-    textAlign: "center",
-  },
-  allowanceNote: {
-    fontSize: "12px",
-    color: "#D0D0D0",
-    margin: "12px 0 0",
-  },
-  migrationNotice: {
-    background: "#292929",
-    border: "1px solid #68604A",
-    borderRadius: "12px",
-    padding: "15px",
-    fontSize: "13px",
-    lineHeight: 1.6,
-    color: "#F4E6C4",
   },
   visitCard: {
     background: "#FFFFFF",
