@@ -6,11 +6,13 @@ import type { CSSProperties } from "react";
 
 type Reward = {
   id: string;
-  stamp_number: number;
+  milestone: number;
   reward_name: string;
   reward_description: string;
   is_active: boolean;
 };
+
+const MILESTONES = [3, 6, 9];
 
 const LIME = "#B4FF00";
 
@@ -73,13 +75,13 @@ export default function LoyaltyRewardsManagement() {
   }
 
   function updateReward(
-    stampNumber: number,
+    milestone: number,
     field: "reward_name" | "reward_description" | "is_active",
     value: string | boolean
   ) {
     setRewards((current) =>
       current.map((reward) =>
-        reward.stamp_number === stampNumber
+        reward.milestone === milestone
           ? { ...reward, [field]: value }
           : reward
       )
@@ -88,7 +90,7 @@ export default function LoyaltyRewardsManagement() {
 
   async function saveReward(reward: Reward) {
     try {
-      setSavingReward(reward.stamp_number);
+      setSavingReward(reward.milestone);
       setError("");
       setMessage("");
 
@@ -98,7 +100,7 @@ export default function LoyaltyRewardsManagement() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          stampNumber: reward.stamp_number,
+          milestone: reward.milestone,
           rewardName: reward.reward_name,
           rewardDescription: reward.reward_description,
           isActive: reward.is_active,
@@ -113,13 +115,13 @@ export default function LoyaltyRewardsManagement() {
 
       setRewards((current) =>
         current.map((item) =>
-          item.stamp_number === reward.stamp_number
+          item.milestone === reward.milestone
             ? result.reward
             : item
         )
       );
 
-      setMessage(`STAMP ${reward.stamp_number} REWARD SAVED.`);
+      setMessage(`VISIT ${reward.milestone} REWARD SAVED.`);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to save reward."
@@ -138,12 +140,14 @@ export default function LoyaltyRewardsManagement() {
           </div>
 
           <h2 style={styles.heading}>
-            REWARDS MANAGEMENT.
+            VISIT REWARDS MANAGEMENT.
           </h2>
 
           <p style={styles.description}>
-            Control the six rewards available through the Planet Health
-            loyalty programme. Edit each offer and choose whether it is active.
+            Control the three rewards customers can unlock through the
+            Planet Health Visit Rewards programme. Configure the offers
+            for visits 3, 6 and 9, and choose whether each reward is active.
+            Every new cycle follows the same milestones.
           </p>
         </div>
 
@@ -166,7 +170,7 @@ export default function LoyaltyRewardsManagement() {
 
       <div style={styles.subHeader}>
         <h3 style={styles.subHeading}>
-          THE SIX STAMP REWARDS
+          YOUR THREE VISIT REWARDS
         </h3>
 
         <span style={styles.smallText}>
@@ -180,30 +184,30 @@ export default function LoyaltyRewardsManagement() {
         </div>
       ) : (
         <div style={styles.rewardGrid}>
-          {Array.from({ length: 6 }, (_, index) => {
-            const stampNumber = index + 1;
-
+          {MILESTONES.map((milestone) => {
             const reward = rewards.find(
-              (item) => item.stamp_number === stampNumber
+              (item) => item.milestone === milestone
             );
 
             if (!reward) {
               return (
-                <div key={stampNumber} style={styles.rewardCard}>
-                  <strong>STAMP {stampNumber}</strong>
+                <div key={milestone} style={styles.rewardCard}>
+                  <strong style={styles.stampNumber}>
+                    VISIT {milestone}
+                  </strong>
 
                   <p style={styles.smallText}>
-                    Reward record missing. Check the Supabase table.
+                    Reward definition missing. Check the Supabase table.
                   </p>
                 </div>
               );
             }
 
             return (
-              <div key={reward.stamp_number} style={styles.rewardCard}>
+              <div key={milestone} style={styles.rewardCard}>
                 <div style={styles.rewardTop}>
                   <span style={styles.stampNumber}>
-                    STAMP {reward.stamp_number}
+                    VISIT {milestone}
                   </span>
 
                   <span
@@ -218,20 +222,20 @@ export default function LoyaltyRewardsManagement() {
 
                 <label
                   style={styles.label}
-                  htmlFor={`reward-name-${stampNumber}`}
+                  htmlFor={`reward-name-${milestone}`}
                 >
                   REWARD NAME
                 </label>
 
                 <input
-                  id={`reward-name-${stampNumber}`}
+                  id={`reward-name-${milestone}`}
                   style={inputStyle}
                   value={reward.reward_name}
                   maxLength={120}
                   placeholder="e.g. Free coffee"
                   onChange={(event) =>
                     updateReward(
-                      stampNumber,
+                      milestone,
                       "reward_name",
                       event.target.value
                     )
@@ -240,13 +244,13 @@ export default function LoyaltyRewardsManagement() {
 
                 <label
                   style={styles.label}
-                  htmlFor={`reward-description-${stampNumber}`}
+                  htmlFor={`reward-description-${milestone}`}
                 >
                   DESCRIPTION
                 </label>
 
                 <textarea
-                  id={`reward-description-${stampNumber}`}
+                  id={`reward-description-${milestone}`}
                   style={{
                     ...inputStyle,
                     minHeight: "75px",
@@ -257,7 +261,7 @@ export default function LoyaltyRewardsManagement() {
                   placeholder="Describe the reward..."
                   onChange={(event) =>
                     updateReward(
-                      stampNumber,
+                      milestone,
                       "reward_description",
                       event.target.value
                     )
@@ -270,7 +274,7 @@ export default function LoyaltyRewardsManagement() {
                     checked={reward.is_active}
                     onChange={(event) =>
                       updateReward(
-                        stampNumber,
+                        milestone,
                         "is_active",
                         event.target.checked
                       )
@@ -287,12 +291,12 @@ export default function LoyaltyRewardsManagement() {
                     background: LIME,
                     color: "#111",
                     opacity:
-                      savingReward === stampNumber ? 0.6 : 1,
+                      savingReward === milestone ? 0.6 : 1,
                   }}
                   disabled={savingReward !== null}
                   onClick={() => void saveReward(reward)}
                 >
-                  {savingReward === stampNumber
+                  {savingReward === milestone
                     ? "SAVING..."
                     : "SAVE REWARD"}
                 </button>
