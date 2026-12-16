@@ -194,16 +194,14 @@ export default function MyPlanetPage() {
 
   const allRewards = visitData?.rewards || [];
 
-  // Only rewards belonging to the current cycle are displayed.
-  // Historical rewards remain safely stored in the backend.
-  const cycleRewards = allRewards.filter(
-    (reward) => reward.cycleId === activeCycle.id
+  // Only currently available rewards appear on the customer page.
+  // Redeemed rewards remain stored in the backend.
+  const availableRewards = allRewards.filter(
+    (reward) => reward.status === "available"
   );
 
-  const earnedCycleRewards = cycleRewards.filter(
-    (reward) =>
-      reward.status === "available" ||
-      reward.status === "redeemed"
+  const cycleRewards = allRewards.filter(
+    (reward) => reward.cycleId === activeCycle.id
   );
 
   const nextMilestone =
@@ -251,7 +249,7 @@ export default function MyPlanetPage() {
 
       {error && <p style={styles.error}>{error}</p>}
 
-      {/* VISIT REWARDS PROGRESS */}
+      {/* VISIT REWARDS */}
 
       <section style={styles.visitCard}>
         <div style={styles.visitHeader}>
@@ -295,10 +293,7 @@ export default function MyPlanetPage() {
         <div style={styles.milestoneList}>
           {MILESTONES.map((milestone) => {
             const unlockedReward = cycleRewards.find(
-              (reward) =>
-                reward.milestone === milestone &&
-                (reward.status === "available" ||
-                  reward.status === "redeemed")
+              (reward) => reward.milestone === milestone
             );
 
             const unlocked = Boolean(unlockedReward);
@@ -377,7 +372,7 @@ export default function MyPlanetPage() {
         </div>
       </section>
 
-      {/* EXACTLY THREE CURRENT-CYCLE REWARD SECTIONS */}
+      {/* CURRENTLY AVAILABLE REWARDS */}
 
       <section style={styles.rewardsSection}>
         <div style={styles.rewardsHeading}>
@@ -390,137 +385,76 @@ export default function MyPlanetPage() {
           </div>
 
           <span style={styles.rewardTotal}>
-            {earnedCycleRewards.length} OF 3 EARNED
+            {availableRewards.length} TO ENJOY
           </span>
         </div>
 
-        <div style={styles.rewardList}>
-          {MILESTONES.map((milestone) => {
-            const reward = cycleRewards.find(
-              (item) =>
-                item.milestone === milestone &&
-                (item.status === "available" ||
-                  item.status === "redeemed")
-            );
+        {availableRewards.length === 0 ? (
+          <div style={styles.noRewards}>
+            <h3>No rewards ready just yet.</h3>
 
-            const redeemed = reward?.status === "redeemed";
-            const reached = visits >= milestone;
-
-            return (
+            <p style={styles.muted}>
+              Keep visiting Planet Health. Your next unlocked
+              reward will appear here.
+            </p>
+          </div>
+        ) : (
+          <div style={styles.rewardList}>
+            {availableRewards.map((reward) => (
               <div
-                key={milestone}
-                style={{
-                  ...styles.rewardCard,
-                  ...(redeemed ? styles.rewardCardRedeemed : {}),
-                  ...(!reward ? styles.rewardCardLocked : {}),
-                }}
+                key={reward.id}
+                style={styles.rewardCard}
               >
                 <div style={styles.rewardTop}>
                   <span style={styles.rewardStamp}>
-                    VISIT {milestone} REWARD
+                    {reward.milestone} VISIT REWARD
                   </span>
 
                   <span
                     style={{
                       ...styles.rewardStatus,
-                      ...(redeemed
-                        ? styles.rewardRedeemed
-                        : reward
-                        ? styles.rewardAvailable
-                        : styles.rewardLocked),
+                      ...styles.rewardAvailable,
                     }}
                   >
-                    {redeemed
-                      ? "REDEEMED"
-                      : reward
-                      ? "READY TO ENJOY"
-                      : reached
-                      ? "BEING PREPARED"
-                      : "LOCKED"}
+                    READY TO ENJOY
                   </span>
                 </div>
 
-                {reward ? (
-                  <>
-                    <h3 style={styles.rewardName}>
-                      {reward.name || "Your Planet Health reward"}
-                    </h3>
+                <h3 style={styles.rewardName}>
+                  {reward.name || "Your Planet Health reward"}
+                </h3>
 
-                    {reward.description && (
-                      <p style={styles.rewardDescription}>
-                        {reward.description}
-                      </p>
-                    )}
-
-                    <div style={styles.rewardDetails}>
-                      <span>
-                        Cycle {reward.cycleNumber}
-                      </span>
-
-                      <span>
-                        Unlocked {formatDate(reward.unlockedAt)}
-                      </span>
-                    </div>
-
-                    {redeemed && reward.redeemedAt && (
-                      <p style={styles.redeemedNote}>
-                        Redeemed on {formatDate(reward.redeemedAt)}
-                      </p>
-                    )}
-
-                    {redeemed && reward.redeemedAtLocation && (
-                      <p style={styles.redeemedNote}>
-                        {reward.redeemedAtLocation}
-                      </p>
-                    )}
-
-                    {!redeemed && (
-                      <p style={styles.availableNote}>
-                        Show this reward to a member of the Planet
-                        Health team when you're ready to redeem it.
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <h3 style={styles.rewardName}>
-                      {reached
-                        ? "Your reward is being prepared"
-                        : "Your next reward is waiting"}
-                    </h3>
-
-                    <p style={styles.rewardDescription}>
-                      {reached
-                        ? "You've reached this milestone. Your reward will appear here once it has been issued."
-                        : `Complete ${milestone} visits to unlock this reward.`}
-                    </p>
-
-                    {!reached && (
-                      <p style={styles.lockedNote}>
-                        {milestone - visits}{" "}
-                        {milestone - visits === 1 ? "visit" : "visits"}{" "}
-                        remaining
-                      </p>
-                    )}
-                  </>
+                {reward.description && (
+                  <p style={styles.rewardDescription}>
+                    {reward.description}
+                  </p>
                 )}
-              </div>
-            );
-          })}
-        </div>
 
-        <p style={styles.rewardHistoryNote}>
-          Showing your three rewards for the current visit cycle.
-          Rewards from previous cycles remain safely recorded in
-          your membership history.
-        </p>
+                <div style={styles.rewardDetails}>
+                  <span>
+                    Cycle {reward.cycleNumber}
+                  </span>
+
+                  <span>
+                    Unlocked {formatDate(reward.unlockedAt)}
+                  </span>
+                </div>
+
+                <p style={styles.availableNote}>
+                  Show this reward to a member of the Planet
+                  Health team when you're ready to redeem it.
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* PLANET WALLET — UNCHANGED */}
 
       <section style={styles.wallet}>
         <div>
-          <p style={styles.eyebrow}>
+          <p className={undefined} style={styles.eyebrow}>
             YOUR PLANET WALLET
           </p>
 
@@ -771,12 +705,6 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "20px",
     border: "1px solid #E3DDD6",
   },
-  rewardCardRedeemed: {
-    background: "#F8F6F3",
-  },
-  rewardCardLocked: {
-    background: "#F8F6F3",
-  },
   rewardTop: {
     display: "flex",
     justifyContent: "space-between",
@@ -801,14 +729,6 @@ const styles: Record<string, React.CSSProperties> = {
   rewardAvailable: {
     background: "#E5F8D8",
     color: "#246B0B",
-  },
-  rewardRedeemed: {
-    background: "#E9E3DC",
-    color: "#625B54",
-  },
-  rewardLocked: {
-    background: "#E9E3DC",
-    color: "#77716B",
   },
   rewardName: {
     fontSize: "19px",
@@ -836,23 +756,6 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#246B0B",
     lineHeight: 1.5,
     margin: "13px 0 0",
-  },
-  redeemedNote: {
-    fontSize: "11px",
-    color: "#77716B",
-    margin: "10px 0 0",
-  },
-  lockedNote: {
-    fontSize: "11px",
-    color: "#77716B",
-    lineHeight: 1.5,
-    margin: "13px 0 0",
-  },
-  rewardHistoryNote: {
-    fontSize: "11px",
-    color: "#77716B",
-    lineHeight: 1.5,
-    marginTop: "14px",
   },
   noRewards: {
     background: "#FFFFFF",
