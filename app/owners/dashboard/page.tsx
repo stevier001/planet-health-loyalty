@@ -518,36 +518,42 @@ export default function OwnersDashboard() {
             </button>
           </div>
         ) : (
-          <>
+                <>
             {/* BUSINESS STATISTICS */}
             <section style={styles.stats}>
               <StatCard
-                label="LOYALTY CUSTOMERS"
+                label="REGISTERED LOYALTY MEMBERS"
+                description="Number of Shopify customers enrolled in the Planet Health loyalty programme, including members with zero stamps."
                 value={totalCustomers}
               />
 
               <StatCard
-                label="REWARD CARD STAMPS"
+                label="STAMPS CURRENTLY HELD"
+                description="Combined stamp balance currently showing on all members' reward cards. This is a current balance, not a lifetime total."
                 value={totalCardStamps}
               />
 
               <StatCard
-                label="TOTAL STAMPS AWARDED"
+                label="LIFETIME STAMPS AWARDED"
+                description="Total stamps issued since the loyalty programme began, including successful staff-recorded visits counted as one stamp each."
                 value={totalStampsAwarded}
               />
 
               <StatCard
-                label="TOTAL QR SCANS"
+                label="LIFETIME QR SCANS"
+                description="Total successful customer QR scans recorded since the programme began. A scan is not necessarily an awarded stamp."
                 value={totalQrScans}
               />
 
               <StatCard
                 label="CUSTOMERS AT REWARD TARGET"
+                description="Number of loyalty members whose current reward-card stamp balance has reached the six-stamp reward target."
                 value={rewardsUnlocked}
               />
 
               <StatCard
-                label="RECENT STAMPS"
+                label="STAMPS AWARDED — LAST 30 DAYS"
+                description="Number of stamps issued during the most recent 30-day reporting window. This is not the number of stamps customers have spent."
                 value={recentStamps}
               />
             </section>
@@ -566,6 +572,8 @@ export default function OwnersDashboard() {
 
                   <p style={styles.reportingDescription}>
                     Track how customers interact with your loyalty programme.
+                    The figures below count events that happened during the selected reporting period.
+                    They are activity totals, not customers' current stamp balances.
                   </p>
                 </div>
               </div>
@@ -610,7 +618,7 @@ export default function OwnersDashboard() {
               </div>
 
               <p style={styles.periodDescription}>
-                {periodDescription()}
+                {periodDescription()}. Each figure and chart below covers this selected period only.
               </p>
 
               {/* PERIOD TOTALS */}
@@ -656,40 +664,101 @@ export default function OwnersDashboard() {
             </section>
 
             {/* WALLET ANALYTICS */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>WALLET ANALYTICS</h2>
+              <p style={styles.sectionExplanation}>
+                Shows customer wallet money: balances, money added and money spent.
+                Wallet transactions are separate from loyalty stamps and reward-card activity.
+              </p>
+            </section>
             <WalletAnalytics customers={data.customers} />
 
             {/* STAFF ACTIVITY HISTORY */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>STAFF ACTIVITY HISTORY</h2>
+              <p style={styles.sectionExplanation}>
+                An audit trail of actions performed by staff, including recorded customer visits.
+                Use this to see what happened, when it happened and which staff account was involved.
+              </p>
+            </section>
             <StaffActivityHistory customers={data.customers} />
 
             {/* BIRTHDAY INSIGHTS */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>BIRTHDAY INSIGHTS</h2>
+              <p style={styles.sectionExplanation}>
+                Summarises birthday information for registered loyalty members to help you understand
+                upcoming birthdays and birthday-related engagement.
+              </p>
+            </section>
             <BirthdayInsights customers={loyaltyCustomers} />
 
             {/* BIRTHDAY MANAGEMENT */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>BIRTHDAY MANAGEMENT</h2>
+              <p style={styles.sectionExplanation}>
+                View and manage members' dates of birth. Changes made here update the customer
+                information used by the loyalty programme.
+              </p>
+            </section>
             <BirthdayManagement
               customers={loyaltyCustomers}
               onUpdated={updateCustomerBirthday}
             />
 
             {/* LOYALTY & REWARDS MANAGEMENT */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>LOYALTY &amp; REWARDS MANAGEMENT</h2>
+              <p style={styles.sectionExplanation}>
+                Configure the loyalty rewards and the rules customers work towards.
+                Reward unlocks and reward redemptions are different events: unlocking makes a reward
+                available; redeeming means the customer has claimed it.
+              </p>
+            </section>
             <div style={{ marginTop: "24px" }}>
               <LoyaltyRewardsManagement />
             </div>
 
             {/* STAFF MANAGEMENT */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>STAFF MANAGEMENT</h2>
+              <p style={styles.sectionExplanation}>
+                Manage staff accounts and access to the Staff Portal. Staff activity history is
+                displayed separately above.
+              </p>
+            </section>
             <StaffManagement />
 
             {/* REFLEX TAP CHALLENGE */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>REFLEX TAP CHALLENGE</h2>
+              <p style={styles.sectionExplanation}>
+                Manage the customer Reflex Tap game and its available settings.
+              </p>
+            </section>
             <ReflexTapManagement />
 
             {/* SPIN THE WHEEL */}
+            <section style={styles.sectionIntro}>
+              <h2 style={styles.sectionTitle}>SPIN THE WHEEL</h2>
+              <p style={styles.sectionExplanation}>
+                Manage the Spin the Wheel customer game and the prizes made available through it.
+              </p>
+            </section>
             <SpinWheelManagement />
 
             {/* CUSTOMER OVERVIEW */}
             <section style={styles.section}>
               <div style={styles.sectionHeader}>
-                <h2 style={styles.sectionTitle}>
-                  CUSTOMER OVERVIEW
-                </h2>
+                <div>
+                  <h2 style={styles.sectionTitle}>
+                    CUSTOMER OVERVIEW
+                  </h2>
+                  <p style={styles.sectionExplanation}>
+                    A list of enrolled loyalty members, their current reward-card stamp progress
+                    and whether they have reached the six-stamp reward target.
+                  </p>
+                </div>
 
                 <span style={styles.count}>
                   {totalCustomers} CUSTOMERS
@@ -763,9 +832,15 @@ export default function OwnersDashboard() {
             {/* RECENT ACTIVITY */}
             <section style={styles.section}>
               <div style={styles.sectionHeader}>
-                <h2 style={styles.sectionTitle}>
-                  RECENT LOYALTY ACTIVITY
-                </h2>
+                <div>
+                  <h2 style={styles.sectionTitle}>
+                    RECENT LOYALTY ACTIVITY
+                  </h2>
+                  <p style={styles.sectionExplanation}>
+                    The latest recorded loyalty events, such as QR scans, stamps awarded,
+                    visits recorded and reward activity. This is an event history, not a balance summary.
+                  </p>
+                </div>
 
                 <span style={styles.count}>
                   LATEST EVENTS
@@ -823,9 +898,11 @@ export default function OwnersDashboard() {
 // INDIVIDUAL STATISTIC CARD
 function StatCard({
   label,
+  description,
   value,
 }: {
   label: string;
+  description: string;
   value: number;
 }) {
   return (
@@ -835,10 +912,11 @@ function StatCard({
       <div style={styles.statValue}>
         {value.toLocaleString("en-GB")}
       </div>
+
+      <p style={styles.statDescription}>{description}</p>
     </div>
   );
 }
-
 // ACTIVITY BAR CHART
 function ActivityChart({
   title,
@@ -1106,6 +1184,12 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 950,
     marginTop: "15px",
   },
+  statDescription: {
+    color: "#c4c4c4",
+    fontSize: "10px",
+    lineHeight: 1.45,
+    margin: "12px 0 0",
+  },
   reportingSection: {
     background: "#fff",
     border: "2px solid #111",
@@ -1254,6 +1338,17 @@ const styles: Record<string, React.CSSProperties> = {
   },
   section: {
     marginBottom: "40px",
+  },
+  sectionIntro: {
+    marginTop: "34px",
+    marginBottom: "12px",
+  },
+  sectionExplanation: {
+    color: "#777",
+    fontSize: "12px",
+    lineHeight: 1.6,
+    margin: "7px 0 0",
+    maxWidth: "850px",
   },
   sectionHeader: {
     display: "flex",
