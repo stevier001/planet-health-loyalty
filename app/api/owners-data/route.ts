@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { verifyOwnerSession } from "../../../lib/owners-auth";
 
@@ -25,6 +24,7 @@ type ActivityRecord = {
   created_at: string;
   metadata?: {
     stamps?: number;
+    stamps_deducted?: number;
     inferred?: boolean;
     source?: string;
     [key: string]: unknown;
@@ -244,6 +244,34 @@ function addInferredUnlocks(records: ActivityRecord[]) {
   };
 }
 
+// Returns the actual number of stamps deducted by an activity record.
+// A reward redemption is one event but can deduct six stamps.
+function getStampsDeducted(record: ActivityRecord): number {
+  const metadata = record.metadata || {};
+
+  if (record.event_type === "reward_redeemed") {
+    const deducted = Number(metadata.stamps_deducted ?? 0);
+
+    return Number.isSafeInteger(deducted) && deducted > 0
+      ? deducted
+      : 0;
+  }
+
+  if (record.event_type === "stamp_used") {
+    const deducted = Number(
+      metadata.stamps_deducted ??
+      metadata.stamps ??
+      1
+    );
+
+    return Number.isSafeInteger(deducted) && deducted > 0
+      ? deducted
+      : 0;
+  }
+
+  return 0;
+}
+
 function createActivitySummary(
   records: ActivityRecord[],
   now: Date,
@@ -272,6 +300,21 @@ function createActivitySummary(
     if (!bucket) continue;
 
     const eventType = record.event_type as EventType;
+
+    // Count actual stamps deducted, not just database events.
+    if (
+      eventType === "stamp_used" ||
+      eventType === "reward_redeemed"
+    ) {
+      bucket.stamp_used += getStampsDeducted(record);
+
+      // A redemption remains one redemption event.
+      if (eventType === "reward_redeemed") {
+        bucket.reward_redeemed++;
+      }
+
+      continue;
+    }
 
     bucket[eventType]++;
 
@@ -319,6 +362,60 @@ async function getLifetimeCount(
 
   if (!Number.isFinite(total)) {
     throw new Error(`Invalid ${eventType} count`);
+  }
+
+  return total;
+}
+
+// Calculate lifetime stamp usage from actual deductions.
+// Includes individual stamp_used events and reward_redemption
+// events, where the metadata contains stamps_deducted.
+async function getLifetimeStampUsage(
+  supabaseUrl: string,
+  serviceKey: string
+) {
+  const baseUrl = supabaseUrl.replace(/\/$/, "");
+  const pageSize = 1000;
+  let offset = 0;
+  let total = 0;
+
+  while (true) {
+    const params = new URLSearchParams({
+      select: "event_type,metadata",
+      event_type: "in.(stamp_used,reward_redeemed)",
+      order: "created_at.asc",
+    });
+
+    const response = await fetch(
+      `${baseUrl}/rest/v1/loyalty_activity?${params.toString()}`,
+      {
+        method: "GET",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          Range: `${offset}-${offset + pageSize - 1}`,
+        },
+        cache: "no-store",
+      }
+    );
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error("Lifetime stamp usage query failed:", errorText);
+      throw new Error("Unable to retrieve lifetime stamp usage");
+    }
+
+    const records: ActivityRecord[] = await response.json();
+
+    for (const record of records) {
+      total += getStampsDeducted(record);
+    }
+
+    if (records.length < pageSize) {
+      break;
+    }
+
+    offset += pageSize;
   }
 
   return total;
@@ -563,7 +660,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Prepare customer data.
-    // The owner's allowance setting controls the reward-card target.
+    // The reward card target is six stamps.
     const dashboardCustomers = customers.map((customer) => {
       const firstAndLastName = [
         customer.firstName,
@@ -696,8 +793,6 @@ export async function GET(request: NextRequest) {
       await activityResponse.json();
 
     // Retrieve visit records from the staff audit table.
-    // The visit-recording database function writes these as
-    // action_type = visit_recorded.
     const staffVisitResponse = await fetch(
       `${baseUrl}/rest/v1/staff_activity?select=customer_id,action_type,created_at,details,staff_id,location,source_event_id&action_type=eq.visit_recorded&order=created_at.desc&limit=100`,
       {
@@ -869,7 +964,7 @@ export async function GET(request: NextRequest) {
     ] = await Promise.all([
       getLifetimeCount(baseUrl, serviceKey, "stamp_awarded"),
       getLifetimeCount(baseUrl, serviceKey, "qr_scan"),
-      getLifetimeCount(baseUrl, serviceKey, "stamp_used"),
+      getLifetimeStampUsage(baseUrl, serviceKey),
       getLifetimeCount(
         baseUrl,
         serviceKey,
