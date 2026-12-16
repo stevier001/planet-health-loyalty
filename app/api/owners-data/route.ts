@@ -31,13 +31,24 @@ type ActivityRecord = {
   };
 };
 
+type StaffVisitRecord = {
+  customer_id: string;
+  action_type: string;
+  created_at: string;
+  details: Record<string, unknown> | null;
+  staff_id: number | null;
+  location: string | null;
+  source_event_id: string | null;
+};
+
 type EventType =
   | "qr_scan"
   | "stamp_awarded"
   | "stamp_used"
   | "stamp_allowance_set_by_owner"
   | "reward_unlocked"
-  | "reward_redeemed";
+  | "reward_redeemed"
+  | "visit_recorded";
 
 const EVENT_TYPES: EventType[] = [
   "qr_scan",
@@ -46,6 +57,7 @@ const EVENT_TYPES: EventType[] = [
   "stamp_allowance_set_by_owner",
   "reward_unlocked",
   "reward_redeemed",
+  "visit_recorded",
 ];
 
 const VALID_ALLOWANCES = [6, 9, 12];
@@ -151,6 +163,7 @@ function buildBuckets(
       reward_unlocked: 0,
       reward_unlocked_inferred: 0,
       reward_redeemed: 0,
+      visit_recorded: 0,
     });
   }
 
@@ -309,6 +322,60 @@ async function getLifetimeCount(
   }
 
   return total;
+}
+
+async function getLifetimeVisitCount(
+  supabaseUrl: string,
+  serviceKey: string
+) {
+  const response = await fetch(
+    `${supabaseUrl.replace(/\/$/, "")}/rest/v1/staff_activity?select=id&action_type=eq.visit_recorded`,
+    {
+      method: "GET",
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        Prefer: "count=exact",
+        Range: "0-0",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error("Unable to retrieve recorded visit total");
+  }
+
+  const range = response.headers.get("content-range");
+
+  if (!range) {
+    throw new Error("Unable to read recorded visit count");
+  }
+
+  const total = Number(range.split("/")[1]);
+
+  if (!Number.isFinite(total)) {
+    throw new Error("Invalid recorded visit count");
+  }
+
+  return total;
+}
+
+function mapStaffVisitToActivity(
+  visit: StaffVisitRecord
+): ActivityRecord {
+  return {
+    customer_id: visit.customer_id,
+    event_type: "visit_recorded",
+    created_at: visit.created_at,
+    metadata: {
+      ...(visit.details || {}),
+      staff_id: visit.staff_id,
+      location: visit.location,
+      source_event_id: visit.source_event_id,
+      source: "staff_activity",
+    },
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -585,7 +652,7 @@ export async function GET(request: NextRequest) {
 
     const baseUrl = supabaseUrl.replace(/\/$/, "");
 
-    // Get the latest 100 events for the recent activity list.
+    // Retrieve recent activity from the existing loyalty activity table.
     const activityResponse = await fetch(
       `${baseUrl}/rest/v1/loyalty_activity?select=customer_id,event_type,created_at,metadata&order=created_at.desc&limit=100`,
       {
@@ -603,10 +670,50 @@ export async function GET(request: NextRequest) {
       throw new Error("Unable to retrieve recent loyalty activity");
     }
 
-    const activity: ActivityRecord[] =
+    const loyaltyActivity: ActivityRecord[] =
       await activityResponse.json();
 
-    // Get all activity from the last 12 months for reporting.
+    // Retrieve visit records from the staff audit table.
+    // The visit-recording database function writes these as
+    // action_type = visit_recorded.
+    const staffVisitResponse = await fetch(
+      `${baseUrl}/rest/v1/staff_activity?select=customer_id,action_type,created_at,details,staff_id,location,source_event_id&action_type=eq.visit_recorded&order=created_at.desc&limit=100`,
+      {
+        method: "GET",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+      }
+    );
+
+    if (!staffVisitResponse.ok) {
+      const errorText = await staffVisitResponse.text();
+      console.error("Staff visit activity query failed:", errorText);
+      throw new Error("Unable to retrieve recorded visit activity");
+    }
+
+    const staffVisitRows: StaffVisitRecord[] =
+      await staffVisitResponse.json();
+
+    const recentVisitActivity =
+      staffVisitRows.map(mapStaffVisitToActivity);
+
+    // Combine both sources and show the newest events first.
+    const activity: ActivityRecord[] = [
+      ...loyaltyActivity,
+      ...recentVisitActivity,
+    ]
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() -
+          new Date(a.created_at).getTime()
+      )
+      .slice(0, 100);
+
+    // Get all loyalty activity from the last 12 months for reporting.
     const now = new Date();
 
     const twelveMonthsAgo = new Date(
@@ -659,6 +766,51 @@ export async function GET(request: NextRequest) {
       reportOffset += pageSize;
     }
 
+    // Retrieve recorded visits from the last 12 months as well.
+    const visitReportParams = new URLSearchParams({
+      select:
+        "customer_id,action_type,created_at,details,staff_id,location,source_event_id",
+      action_type: "eq.visit_recorded",
+      created_at: `gte.${twelveMonthsAgo.toISOString()}`,
+      order: "created_at.asc",
+    });
+
+    let visitReportOffset = 0;
+
+    while (true) {
+      const visitReportResponse = await fetch(
+        `${baseUrl}/rest/v1/staff_activity?${visitReportParams.toString()}`,
+        {
+          method: "GET",
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+            Range: `${visitReportOffset}-${visitReportOffset + pageSize - 1}`,
+          },
+          cache: "no-store",
+        }
+      );
+
+      if (!visitReportResponse.ok) {
+        const errorText = await visitReportResponse.text();
+        console.error("Visit reporting query failed:", errorText);
+        throw new Error("Unable to retrieve visit reporting data");
+      }
+
+      const page: StaffVisitRecord[] =
+        await visitReportResponse.json();
+
+      reportRecords.push(
+        ...page.map(mapStaffVisitToActivity)
+      );
+
+      if (page.length < pageSize) {
+        break;
+      }
+
+      visitReportOffset += pageSize;
+    }
+
     // Infer missing unlocks from confirmed redemptions.
     const inferredActivity = addInferredUnlocks(reportRecords);
 
@@ -687,6 +839,7 @@ export async function GET(request: NextRequest) {
       totalQrScans,
       totalStampUses,
       totalAllowanceChanges,
+      totalVisitsRecorded,
     ] = await Promise.all([
       getLifetimeCount(baseUrl, serviceKey, "stamp_awarded"),
       getLifetimeCount(baseUrl, serviceKey, "qr_scan"),
@@ -696,6 +849,7 @@ export async function GET(request: NextRequest) {
         serviceKey,
         "stamp_allowance_set_by_owner"
       ),
+      getLifetimeVisitCount(baseUrl, serviceKey),
     ]);
 
     // Match recent activity with Shopify customer details.
@@ -729,6 +883,7 @@ export async function GET(request: NextRequest) {
       totalStampUses,
       totalAllowanceChanges,
       totalQrScans,
+      totalVisitsRecorded,
 
       activitySummary,
       inferredRewardUnlocks: inferredActivity.inferredCount,
