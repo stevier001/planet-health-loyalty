@@ -80,27 +80,27 @@ const METRICS: {
   {
     key: "qr_scan",
     label: "QR CODE SCANS",
-    description: "Successful QR scans by customers",
+    description: "Successful QR scans by customers.",
   },
   {
     key: "stamp_awarded",
     label: "STAMPS AWARDED",
-    description: "Stamps added to reward cards",
+    description: "Stamps added to reward cards.",
   },
   {
     key: "stamp_used",
     label: "STAMPS USED",
-    description: "Stamps deducted from reward cards",
+    description: "Stamps deducted from reward cards.",
   },
   {
     key: "reward_unlocked",
     label: "REWARD UNLOCK EVENTS",
-    description: "Times customers reached the reward target",
+    description: "Times customers reached the reward target.",
   },
   {
     key: "reward_redeemed",
     label: "REWARDS REDEEMED",
-    description: "Rewards confirmed as claimed by staff",
+    description: "Rewards confirmed as claimed by staff.",
   },
 ];
 
