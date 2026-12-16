@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -98,6 +99,7 @@ export default function StaffPage() {
         const response = await fetch("/api/staff-session", {
           cache: "no-store",
         });
+
         setAuthenticated(response.ok);
       } catch {
         setAuthenticated(false);
@@ -512,7 +514,8 @@ export default function StaffPage() {
       setRedeemingVisitRewardId(null);
     }
   }
-    async function processWalletTransaction(
+
+  async function processWalletTransaction(
     e: React.FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
@@ -680,6 +683,14 @@ export default function StaffPage() {
       })();
     };
   }, [scannerOpen, authenticated]);
+
+  // Only display rewards from the active visit cycle.
+  // Previous-cycle rewards remain stored and untouched.
+  const currentCycleRewards = visitRewards.filter(
+    (reward) =>
+      Boolean(activeVisitCycle?.id) &&
+      reward.cycleId === activeVisitCycle.id
+  );
 
   if (checking) {
     return (
@@ -960,81 +971,120 @@ export default function StaffPage() {
               <p style={styles.error}>{visitRewardsError}</p>
             )}
 
+            {/* EXACTLY THREE CURRENT-CYCLE REWARD SECTIONS */}
             <div style={{ marginTop: 22 }}>
-              <div style={styles.eyebrow}>EARNED VISIT REWARDS</div>
+              <div style={styles.eyebrow}>CURRENT CYCLE REWARDS</div>
+
               {visitRewardsLoading ? (
                 <p style={styles.smallText}>Loading rewards...</p>
-              ) : visitRewards.length === 0 ? (
-                <p style={styles.smallText}>
-                  No visit rewards earned yet. Rewards will appear here at visits 3, 6 and 9.
-                </p>
               ) : (
                 <div style={{ display: "grid", gap: 10 }}>
-                  {visitRewards.map((reward) => (
-                    <div
-                      key={reward.id}
-                      style={{
-                        padding: 14,
-                        background: "#FFFFFF",
-                        border: "1px solid #E0DAD3",
-                        borderRadius: 10,
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
-                        <div>
-                          <strong style={{ display: "block", fontSize: 13 }}>
-                            {reward.name}
-                          </strong>
-                          <small style={{ color: "#777777", display: "block", marginTop: 5 }}>
-                            Cycle {reward.cycleNumber ?? "—"} · Visit {reward.milestone}
-                          </small>
+                  {[3, 6, 9].map((milestone) => {
+                    const reward = currentCycleRewards.find(
+                      (item) => item.milestone === milestone
+                    );
+
+                    const milestoneReached =
+                      (activeVisitCycle?.visitsCount ?? 0) >= milestone;
+
+                    return (
+                      <div
+                        key={milestone}
+                        style={{
+                          padding: 14,
+                          background: "#FFFFFF",
+                          border: "1px solid #E0DAD3",
+                          borderRadius: 10,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                          <div>
+                            <strong style={{ display: "block", fontSize: 13 }}>
+                              {reward?.name || `Visit ${milestone} reward`}
+                            </strong>
+                            <small style={{ color: "#777777", display: "block", marginTop: 5 }}>
+                              Cycle {activeVisitCycle?.cycleNumber ?? "—"} · Visit {milestone}
+                            </small>
+                          </div>
+
+                          <span
+                            style={{
+                              flexShrink: 0,
+                              fontSize: 9,
+                              fontWeight: 900,
+                              letterSpacing: 0.6,
+                              color: reward
+                                ? reward.status === "available"
+                                  ? "#176B00"
+                                  : "#666666"
+                                : "#777777",
+                              background: reward
+                                ? reward.status === "available"
+                                  ? "#E8F9E0"
+                                  : "#EEEEEE"
+                                : "#EEEEEE",
+                              borderRadius: 20,
+                              padding: "6px 8px",
+                            }}
+                          >
+                            {reward
+                              ? reward.status === "available"
+                                ? "AVAILABLE"
+                                : "REDEEMED"
+                              : milestoneReached
+                                ? "AWAITING REWARD"
+                                : "LOCKED"}
+                          </span>
                         </div>
-                        <span
-                          style={{
-                            flexShrink: 0,
-                            fontSize: 9,
-                            fontWeight: 900,
-                            letterSpacing: 0.6,
-                            color: reward.status === "available" ? "#176B00" : "#666666",
-                            background: reward.status === "available" ? "#E8F9E0" : "#EEEEEE",
-                            borderRadius: 20,
-                            padding: "6px 8px",
-                          }}
-                        >
-                          {reward.status === "available" ? "AVAILABLE" : "REDEEMED"}
-                        </span>
+
+                        {reward ? (
+                          <>
+                            {reward.description && (
+                              <p style={{ ...styles.smallText, marginTop: 9, marginBottom: 8 }}>
+                                {reward.description}
+                              </p>
+                            )}
+
+                            {reward.status === "available" ? (
+                              <button
+                                type="button"
+                                style={{ ...styles.actionButton, width: "100%", marginTop: 8 }}
+                                onClick={() => redeemVisitReward(reward)}
+                                disabled={redeemingVisitRewardId !== null}
+                              >
+                                {redeemingVisitRewardId === reward.id
+                                  ? "REDEEMING..."
+                                  : "REDEEM THIS REWARD"}
+                              </button>
+                            ) : (
+                              <small style={{ color: "#777777", display: "block", marginTop: 8, lineHeight: 1.5 }}>
+                                Redeemed {reward.redeemedAt ? new Date(reward.redeemedAt).toLocaleString("en-GB") : ""}
+                                {reward.redeemedByStaffId ? ` · Staff ${reward.redeemedByStaffId}` : ""}
+                                {reward.redeemedAtLocation ? ` · ${reward.redeemedAtLocation}` : ""}
+                              </small>
+                            )}
+                          </>
+                        ) : (
+                          <p style={{ ...styles.smallText, marginTop: 9, marginBottom: 0 }}>
+                            {milestoneReached
+                              ? "This milestone has been reached. No reward record has been issued yet."
+                              : `${milestone - (activeVisitCycle?.visitsCount ?? 0)} more ${
+                                  milestone - (activeVisitCycle?.visitsCount ?? 0) === 1
+                                    ? "visit"
+                                    : "visits"
+                                } needed to unlock this reward.`}
+                          </p>
+                        )}
                       </div>
-
-                      {reward.description && (
-                        <p style={{ ...styles.smallText, marginTop: 9, marginBottom: 8 }}>
-                          {reward.description}
-                        </p>
-                      )}
-
-                      {reward.status === "available" ? (
-                        <button
-                          type="button"
-                          style={{ ...styles.actionButton, width: "100%", marginTop: 8 }}
-                          onClick={() => redeemVisitReward(reward)}
-                          disabled={redeemingVisitRewardId !== null}
-                        >
-                          {redeemingVisitRewardId === reward.id ? "REDEEMING..." : "REDEEM THIS REWARD"}
-                        </button>
-                      ) : (
-                        <small style={{ color: "#777777", display: "block", marginTop: 8, lineHeight: 1.5 }}>
-                          Redeemed {reward.redeemedAt ? new Date(reward.redeemedAt).toLocaleString("en-GB") : ""}
-                          {reward.redeemedByStaffId ? ` · Staff ${reward.redeemedByStaffId}` : ""}
-                          {reward.redeemedAtLocation ? ` · ${reward.redeemedAtLocation}` : ""}
-                        </small>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
           </section>
         )}
-                {/* CUSTOMER WALLET */}
+
+        {/* CUSTOMER WALLET */}
         {selected && (
           <section style={styles.walletCard}>
             <div style={styles.walletHeader}>
@@ -1520,5 +1570,3 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#555555",
   },
 };
-
-    
