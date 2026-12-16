@@ -22,6 +22,7 @@ type Customer = {
 type EventType =
   | "qr_scan"
   | "stamp_awarded"
+  | "stamp_used"
   | "reward_unlocked"
   | "reward_redeemed";
 
@@ -42,6 +43,7 @@ type ActivityBucket = {
   label: string;
   qr_scan: number;
   stamp_awarded: number;
+  stamp_used: number;
   reward_unlocked: number;
   reward_redeemed: number;
 };
@@ -63,6 +65,7 @@ type Period = "daily" | "weekly" | "monthly";
 const EVENT_LABELS: Record<string, string> = {
   qr_scan: "QR CODE SCANNED",
   stamp_awarded: "STAMP AWARDED",
+  stamp_used: "STAMP USED",
   reward_unlocked: "REWARD UNLOCKED",
   reward_redeemed: "REWARD REDEEMED",
 };
@@ -81,6 +84,11 @@ const METRICS: {
     key: "stamp_awarded",
     label: "STAMPS AWARDED",
     description: "Loyalty stamps added to customer cards",
+  },
+  {
+    key: "stamp_used",
+    label: "STAMPS USED",
+    description: "Loyalty stamps used by customers",
   },
   {
     key: "reward_unlocked",
@@ -169,10 +177,20 @@ export default function OwnersDashboard() {
         ),
       });
 
+      const normalizeBuckets = (buckets: any[] = []) =>
+        buckets.map((bucket) => ({
+          ...bucket,
+          qr_scan: Number(bucket.qr_scan ?? 0),
+          stamp_awarded: Number(bucket.stamp_awarded ?? 0),
+          stamp_used: Number(bucket.stamp_used ?? 0),
+          reward_unlocked: Number(bucket.reward_unlocked ?? 0),
+          reward_redeemed: Number(bucket.reward_redeemed ?? 0),
+        }));
+
       setActivitySummary({
-        daily: result.activitySummary?.daily || [],
-        weekly: result.activitySummary?.weekly || [],
-        monthly: result.activitySummary?.monthly || [],
+        daily: normalizeBuckets(result.activitySummary?.daily),
+        weekly: normalizeBuckets(result.activitySummary?.weekly),
+        monthly: normalizeBuckets(result.activitySummary?.monthly),
       });
 
       setTotalStampsAwarded(
@@ -354,7 +372,8 @@ export default function OwnersDashboard() {
     // Timer and activity listeners are installed once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-    const loyaltyCustomers = data.customers.filter(
+
+  const loyaltyCustomers = data.customers.filter(
     (customer) => customer.loyaltyMember
   );
 
@@ -376,10 +395,12 @@ export default function OwnersDashboard() {
     );
   }).length;
 
+  // Recent stamps are calculated independently of the 100-event feed.
+  // The daily summary contains the last 30 days.
   const recentStamps = activitySummary.daily.reduce(
-  (total, bucket) => total + bucket.stamp_awarded,
-  0
-);
+    (total, bucket) => total + bucket.stamp_awarded,
+    0
+  );
 
   const selectedActivity = activitySummary[period];
 
@@ -395,6 +416,7 @@ export default function OwnersDashboard() {
     {
       qr_scan: 0,
       stamp_awarded: 0,
+      stamp_used: 0,
       reward_unlocked: 0,
       reward_redeemed: 0,
     } as Record<EventType, number>
@@ -737,7 +759,8 @@ export default function OwnersDashboard() {
                 </table>
               </div>
             </section>
-                        {/* RECENT ACTIVITY */}
+
+            {/* RECENT ACTIVITY */}
             <section style={styles.section}>
               <div style={styles.sectionHeader}>
                 <h2 style={styles.sectionTitle}>
