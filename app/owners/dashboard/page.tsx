@@ -376,9 +376,10 @@ export default function OwnersDashboard() {
     );
   }).length;
 
-  const recentStamps = data.activity.filter(
-    (item) => item.event_type === "stamp_awarded"
-  ).length;
+  const recentStamps = activitySummary.daily.reduce(
+  (total, bucket) => total + bucket.stamp_awarded,
+  0
+);
 
   const selectedActivity = activitySummary[period];
 
