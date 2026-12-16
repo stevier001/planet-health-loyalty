@@ -361,6 +361,7 @@ async function getLifetimeVisitCount(
   return total;
 }
 
+// Keep the actual visit event for the recent activity feed.
 function mapStaffVisitToActivity(
   visit: StaffVisitRecord
 ): ActivityRecord {
@@ -374,6 +375,27 @@ function mapStaffVisitToActivity(
       location: visit.location,
       source_event_id: visit.source_event_id,
       source: "staff_activity",
+    },
+  };
+}
+
+// The visit-recording function stores successful visits in
+// staff_activity rather than loyalty_activity.
+// Each successful recorded visit represents one awarded stamp.
+// Create a reporting-only stamp event so the charts count it.
+function mapStaffVisitToStampActivity(
+  visit: StaffVisitRecord
+): ActivityRecord {
+  return {
+    customer_id: visit.customer_id,
+    event_type: "stamp_awarded",
+    created_at: visit.created_at,
+    metadata: {
+      ...(visit.details || {}),
+      staff_id: visit.staff_id,
+      location: visit.location,
+      source_event_id: visit.source_event_id,
+      source: "staff_visit_stamp",
     },
   };
 }
@@ -702,6 +724,7 @@ export async function GET(request: NextRequest) {
       staffVisitRows.map(mapStaffVisitToActivity);
 
     // Combine both sources and show the newest events first.
+    // Do not add synthetic stamp events to this feed.
     const activity: ActivityRecord[] = [
       ...loyaltyActivity,
       ...recentVisitActivity,
@@ -800,8 +823,11 @@ export async function GET(request: NextRequest) {
       const page: StaffVisitRecord[] =
         await visitReportResponse.json();
 
+      // Keep visit history as its own event, and also count
+      // each successful visit as one awarded stamp.
       reportRecords.push(
-        ...page.map(mapStaffVisitToActivity)
+        ...page.map(mapStaffVisitToActivity),
+        ...page.map(mapStaffVisitToStampActivity)
       );
 
       if (page.length < pageSize) {
@@ -835,7 +861,7 @@ export async function GET(request: NextRequest) {
 
     // Lifetime totals.
     const [
-      totalStampsAwarded,
+      totalStampsAwardedFromLoyaltyActivity,
       totalQrScans,
       totalStampUses,
       totalAllowanceChanges,
@@ -851,6 +877,13 @@ export async function GET(request: NextRequest) {
       ),
       getLifetimeVisitCount(baseUrl, serviceKey),
     ]);
+
+    // The visit RPC writes successful visits to staff_activity.
+    // Count those visits as awarded stamps in addition to any
+    // stamp_awarded events already stored in loyalty_activity.
+    const totalStampsAwarded =
+      totalStampsAwardedFromLoyaltyActivity +
+      totalVisitsRecorded;
 
     // Match recent activity with Shopify customer details.
     const customerLookup = new Map(
