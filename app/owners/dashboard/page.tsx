@@ -1,5 +1,4 @@
 "use client";
-
 import SpinWheelManagement from "./spin-wheel-management";
 import LoyaltyRewardsManagement from "./loyalty-rewards-management";
 import ReflexTapManagement from "./reflex-tap-management";
@@ -382,10 +381,7 @@ export default function OwnersDashboard() {
 
   const totalCardStamps = loyaltyCustomers.reduce(
     (total, customer) =>
-      total +
-      (typeof customer.cardStamps === "number"
-        ? customer.cardStamps
-        : 0),
+      total + (typeof customer.cardStamps === "number" ? customer.cardStamps : 0),
     0
   );
 
@@ -533,19 +529,19 @@ export default function OwnersDashboard() {
 
               <StatCard
                 label="STAMPS CURRENTLY HELD"
-                description="Combined stamps currently sitting on members' reward cards."
+                description="Combined stamps currently sitting on members' reward cards. This is a current balance, not a lifetime total."
                 value={totalCardStamps}
               />
 
               <StatCard
                 label="LIFETIME STAMPS AWARDED"
-                description="All stamps issued since the loyalty programme began, including staff-recorded visits."
+                description="All stamps issued since the loyalty programme began, including successful staff-recorded visits."
                 value={totalStampsAwarded}
               />
 
               <StatCard
                 label="LIFETIME QR SCANS"
-                description="Successful customer QR scans recorded since the programme began."
+                description="Successful customer QR scans recorded since the programme began. A scan is not necessarily an awarded stamp."
                 value={totalQrScans}
               />
 
@@ -557,7 +553,7 @@ export default function OwnersDashboard() {
 
               <StatCard
                 label="STAMPS AWARDED — LAST 30 DAYS"
-                description="Stamps issued during the most recent 30-day reporting window."
+                description="Stamps issued during the most recent 30-day reporting window, not stamps spent."
                 value={recentStamps}
               />
             </section>
@@ -575,9 +571,9 @@ export default function OwnersDashboard() {
                   </h2>
 
                   <p style={styles.reportingDescription}>
-                    See how customers use the loyalty programme.
-                    These figures count activity during the selected
-                    period, not current stamp balances.
+                    Track how customers interact with your loyalty programme.
+                    The figures below count events that happened during the selected reporting period.
+                    They are activity totals, not customers' current stamp balances.
                   </p>
                 </div>
               </div>
@@ -622,8 +618,7 @@ export default function OwnersDashboard() {
               </div>
 
               <p style={styles.periodDescription}>
-                {periodDescription()}. All figures and charts below
-                cover this period only.
+                {periodDescription()}. Each figure and chart below covers this selected period only.
               </p>
 
               {/* PERIOD TOTALS */}
@@ -667,13 +662,12 @@ export default function OwnersDashboard() {
                 </p>
               )}
             </section>
-
-            {/* WALLET ANALYTICS */}
+                        {/* WALLET ANALYTICS */}
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>WALLET ANALYTICS</h2>
               <p style={styles.sectionExplanation}>
-                Customer wallet balances, money added and money spent.
-                This is separate from loyalty stamps and rewards.
+                Shows customer wallet money: balances, money added and money spent.
+                Wallet transactions are separate from loyalty stamps and reward-card activity.
               </p>
             </section>
             <WalletAnalytics customers={data.customers} />
@@ -682,8 +676,8 @@ export default function OwnersDashboard() {
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>STAFF ACTIVITY HISTORY</h2>
               <p style={styles.sectionExplanation}>
-                A record of staff actions, including customer visits,
-                when they happened and which staff account was involved.
+                An audit trail of actions performed by staff, including recorded customer visits.
+                Use this to see what happened, when it happened and which staff account was involved.
               </p>
             </section>
             <StaffActivityHistory customers={data.customers} />
@@ -692,8 +686,8 @@ export default function OwnersDashboard() {
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>BIRTHDAY INSIGHTS</h2>
               <p style={styles.sectionExplanation}>
-                An overview of upcoming member birthdays and
-                birthday-related engagement.
+                Summarises birthday information for registered loyalty members to help you understand
+                upcoming birthdays and birthday-related engagement.
               </p>
             </section>
             <BirthdayInsights customers={loyaltyCustomers} />
@@ -702,8 +696,8 @@ export default function OwnersDashboard() {
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>BIRTHDAY MANAGEMENT</h2>
               <p style={styles.sectionExplanation}>
-                View and manage members' dates of birth. Changes here
-                update the customer information used by the programme.
+                View and manage members' dates of birth. Changes made here update the customer
+                information used by the loyalty programme.
               </p>
             </section>
             <BirthdayManagement
@@ -713,13 +707,11 @@ export default function OwnersDashboard() {
 
             {/* LOYALTY & REWARDS MANAGEMENT */}
             <section style={styles.sectionIntro}>
-              <h2 style={styles.sectionTitle}>
-                LOYALTY &amp; REWARDS MANAGEMENT
-              </h2>
+              <h2 style={styles.sectionTitle}>LOYALTY &amp; REWARDS MANAGEMENT</h2>
               <p style={styles.sectionExplanation}>
-                Configure loyalty rewards and the rules customers work
-                towards. Unlocking makes a reward available; redeeming
-                means the customer has claimed it.
+                Configure the loyalty rewards and the rules customers work towards.
+                Reward unlocks and reward redemptions are different events: unlocking makes a reward
+                available; redeeming means the customer has claimed it.
               </p>
             </section>
             <div style={{ marginTop: "24px" }}>
@@ -730,8 +722,8 @@ export default function OwnersDashboard() {
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>STAFF MANAGEMENT</h2>
               <p style={styles.sectionExplanation}>
-                Manage staff accounts and access to the Staff Portal.
-                Staff activity history is displayed separately above.
+                Manage staff accounts and access to the Staff Portal. Staff activity history is
+                displayed separately above.
               </p>
             </section>
             <StaffManagement />
@@ -740,7 +732,7 @@ export default function OwnersDashboard() {
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>REFLEX TAP CHALLENGE</h2>
               <p style={styles.sectionExplanation}>
-                Manage the customer Reflex Tap game and its settings.
+                Manage the customer Reflex Tap game and its available settings.
               </p>
             </section>
             <ReflexTapManagement />
@@ -749,7 +741,7 @@ export default function OwnersDashboard() {
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>SPIN THE WHEEL</h2>
               <p style={styles.sectionExplanation}>
-                Manage the Spin the Wheel customer game and its prizes.
+                Manage the Spin the Wheel customer game and the prizes made available through it.
               </p>
             </section>
             <SpinWheelManagement />
@@ -762,9 +754,8 @@ export default function OwnersDashboard() {
                     CUSTOMER OVERVIEW
                   </h2>
                   <p style={styles.sectionExplanation}>
-                    A list of enrolled loyalty members, their current
-                    reward-card stamp progress and whether they have
-                    reached the six-stamp reward target.
+                    A list of enrolled loyalty members, their current reward-card stamp progress
+                    and whether they have reached the six-stamp reward target.
                   </p>
                 </div>
 
@@ -845,10 +836,8 @@ export default function OwnersDashboard() {
                     RECENT LOYALTY ACTIVITY
                   </h2>
                   <p style={styles.sectionExplanation}>
-                    The latest recorded loyalty events, including QR
-                    scans, stamps awarded, visits recorded and reward
-                    activity. This is an event history, not a balance
-                    summary.
+                    The latest recorded loyalty events, such as QR scans, stamps awarded,
+                    visits recorded and reward activity. This is an event history, not a balance summary.
                   </p>
                 </div>
 
@@ -927,7 +916,6 @@ function StatCard({
     </div>
   );
 }
-
 // ACTIVITY BAR CHART
 function ActivityChart({
   title,
@@ -1101,7 +1089,6 @@ function ActivityChart({
     </div>
   );
 }
-
 const styles: Record<string, React.CSSProperties> = {
   page: {
     minHeight: "100vh",
@@ -1110,12 +1097,10 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "30px 18px 60px",
     fontFamily: "Arial, Helvetica, sans-serif",
   },
-
   container: {
     maxWidth: "1200px",
     margin: "0 auto",
   },
-
   header: {
     display: "flex",
     justifyContent: "space-between",
@@ -1124,13 +1109,11 @@ const styles: Record<string, React.CSSProperties> = {
     paddingBottom: "25px",
     borderBottom: "2px solid #111",
   },
-
   logo: {
     fontSize: "19px",
     fontWeight: 950,
     letterSpacing: "-0.5px",
   },
-
   subtitle: {
     fontSize: "9px",
     fontWeight: 900,
@@ -1138,7 +1121,6 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: "5px",
     color: "#555",
   },
-
   logout: {
     background: "#111",
     color: "#B4FF00",
@@ -1150,18 +1132,15 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "1px",
     cursor: "pointer",
   },
-
   intro: {
     padding: "45px 0 35px",
   },
-
   eyebrow: {
     fontSize: "10px",
     fontWeight: 950,
     letterSpacing: "2px",
     margin: "0 0 12px",
   },
-
   heading: {
     fontSize: "clamp(38px, 7vw, 75px)",
     lineHeight: 0.95,
@@ -1169,59 +1148,49 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 950,
     margin: 0,
   },
-
   description: {
     color: "#666",
     fontSize: "14px",
     lineHeight: 1.6,
     marginTop: "18px",
   },
-
-  /* BUSINESS OVERVIEW: THREE COLUMNS, TWO ROWS */
   stats: {
     display: "grid",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
     gap: "18px",
     marginBottom: "55px",
   },
-
   statCard: {
     background: "#111",
     color: "#fff",
     padding: "25px",
     borderRadius: "12px",
-    minHeight: "175px",
+    minHeight: "165px",
     display: "flex",
     flexDirection: "column",
     justifyContent: "space-between",
-    boxSizing: "border-box",
   },
-
   statLabel: {
     fontSize: "10px",
     color: "#aaa",
     fontWeight: 900,
     letterSpacing: "1.2px",
     lineHeight: 1.5,
-    minHeight: "30px",
   },
-
   statValue: {
     fontSize: "38px",
     color: "#B4FF00",
     fontWeight: 950,
-    marginTop: "12px",
+    marginTop: "14px",
     lineHeight: 1,
   },
-
   statDescription: {
     color: "#c4c4c4",
     fontSize: "11px",
     lineHeight: 1.55,
     margin: "15px 0 0",
-    maxWidth: "300px",
+    maxWidth: "320px",
   },
-
   reportingSection: {
     background: "#fff",
     border: "2px solid #111",
@@ -1229,30 +1198,26 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "32px",
     marginBottom: "50px",
   },
-
   reportingHeader: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    gap: "20px",
-    marginBottom: "25px",
+    gap: "15px",
+    marginBottom: "20px",
   },
-
   reportingEyebrow: {
     color: "#666",
-    fontSize: "10px",
+    fontSize: "9px",
     fontWeight: 950,
     letterSpacing: "2px",
-    margin: "0 0 10px",
+    margin: "0 0 8px",
   },
-
   reportingTitle: {
-    fontSize: "clamp(25px, 4vw, 36px)",
+    fontSize: "clamp(22px, 4vw, 32px)",
     fontWeight: 950,
-    letterSpacing: "-1.2px",
+    letterSpacing: "-1px",
     margin: 0,
   },
-
   reportingDescription: {
     color: "#777",
     fontSize: "13px",
@@ -1260,47 +1225,37 @@ const styles: Record<string, React.CSSProperties> = {
     lineHeight: 1.6,
     maxWidth: "760px",
   },
-
   periodSelector: {
     display: "flex",
-    gap: "9px",
+    gap: "7px",
     flexWrap: "wrap",
-    marginTop: "25px",
+    marginTop: "20px",
   },
-
   periodButton: {
     border: "1px solid #111",
     background: "#fff",
     color: "#111",
-    borderRadius: "7px",
-    padding: "12px 22px",
+    borderRadius: "6px",
+    padding: "10px 17px",
     fontSize: "10px",
     fontWeight: 950,
-    letterSpacing: "0.5px",
     cursor: "pointer",
-    minWidth: "90px",
   },
-
   periodButtonActive: {
     background: "#111",
     color: "#B4FF00",
   },
-
   periodDescription: {
     color: "#777",
-    fontSize: "12px",
-    margin: "16px 0 22px",
-    lineHeight: 1.5,
+    fontSize: "11px",
+    margin: "13px 0 18px",
   },
-
-  /* CUSTOMER ENGAGEMENT METRICS */
   engagementStats: {
     display: "grid",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
     gap: "14px",
     marginBottom: "28px",
   },
-
   engagementCard: {
     background: "#f5f5f2",
     border: "1px solid #e2e2df",
@@ -1309,36 +1264,28 @@ const styles: Record<string, React.CSSProperties> = {
     minHeight: "125px",
     boxSizing: "border-box",
   },
-
   engagementLabel: {
-    fontSize: "10px",
+    fontSize: "9px",
     color: "#666",
     fontWeight: 950,
     letterSpacing: "1px",
-    lineHeight: 1.5,
   },
-
   engagementValue: {
     fontSize: "32px",
     fontWeight: 950,
     margin: "14px 0 7px",
     lineHeight: 1,
-    color: "#111",
   },
-
   engagementDescription: {
     fontSize: "11px",
     color: "#777",
     lineHeight: 1.5,
   },
-
-  /* CHARTS */
   charts: {
     display: "grid",
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 430px), 1fr))",
     gap: "18px",
   },
-
   chartCard: {
     border: "1px solid #e2e2df",
     borderRadius: "11px",
@@ -1348,28 +1295,23 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: "5px",
     boxSizing: "border-box",
   },
-
   chartHeading: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
     gap: "12px",
-    marginBottom: "16px",
+    marginBottom: "12px",
   },
-
   chartTitle: {
     fontSize: "13px",
     fontWeight: 950,
     margin: 0,
   },
-
   chartDescription: {
     fontSize: "11px",
     color: "#777",
-    margin: "6px 0 0",
-    lineHeight: 1.45,
+    margin: "5px 0 0",
   },
-
   chartTotal: {
     background: "#B4FF00",
     color: "#111",
@@ -1377,90 +1319,71 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "9px 12px",
     fontSize: "16px",
     fontWeight: 950,
-    flexShrink: 0,
   },
-
   chartScroller: {
     width: "100%",
     overflowX: "auto",
   },
-
   chartSvg: {
     display: "block",
     width: "100%",
     minWidth: "300px",
     height: "auto",
   },
-
   chartEmpty: {
     textAlign: "center",
     color: "#888",
     fontSize: "11px",
     margin: "8px 0 0",
   },
-
   noChartData: {
     textAlign: "center",
     color: "#777",
     fontSize: "12px",
     padding: "20px",
   },
-
   section: {
-    marginBottom: "45px",
+    marginBottom: "40px",
   },
-
   sectionIntro: {
-    marginTop: "42px",
-    marginBottom: "16px",
+    marginTop: "34px",
+    marginBottom: "12px",
   },
-
   sectionExplanation: {
     color: "#777",
     fontSize: "12px",
     lineHeight: 1.6,
-    margin: "8px 0 0",
+    margin: "7px 0 0",
     maxWidth: "850px",
   },
-
   sectionHeader: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
     gap: "12px",
-    marginBottom: "18px",
+    marginBottom: "15px",
     flexWrap: "wrap",
   },
-
   sectionTitle: {
-    fontSize: "19px",
+    fontSize: "17px",
     fontWeight: 950,
-    letterSpacing: "-0.3px",
-    margin: 0,
   },
-
   count: {
     fontSize: "10px",
     fontWeight: 900,
     letterSpacing: "1px",
     color: "#555",
-    background: "#e8e8e4",
-    padding: "9px 12px",
-    borderRadius: "6px",
   },
-
   tableWrap: {
     overflowX: "auto",
     background: "#fff",
     border: "2px solid #111",
     borderRadius: "10px",
   },
-
   table: {
     width: "100%",
     borderCollapse: "collapse",
   },
-
   th: {
     background: "#111",
     color: "#B4FF00",
@@ -1469,13 +1392,11 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "10px",
     letterSpacing: "1px",
   },
-
   td: {
     padding: "15px",
     borderBottom: "1px solid #eee",
     fontSize: "13px",
   },
-
   active: {
     display: "inline-block",
     background: "#e8f8d8",
@@ -1485,7 +1406,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "9px",
     fontWeight: 900,
   },
-
   reward: {
     display: "inline-block",
     background: "#B4FF00",
@@ -1495,7 +1415,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "9px",
     fontWeight: 900,
   },
-
   redeemed: {
     display: "inline-block",
     background: "#111",
@@ -1505,7 +1424,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "9px",
     fontWeight: 900,
   },
-
   scanned: {
     display: "inline-block",
     background: "#e5f0ff",
@@ -1515,21 +1433,18 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "9px",
     fontWeight: 900,
   },
-
   empty: {
     padding: "25px",
     textAlign: "center",
     color: "#777",
     fontSize: "13px",
   },
-
   activityList: {
     background: "#fff",
     border: "2px solid #111",
     borderRadius: "10px",
     overflow: "hidden",
   },
-
   activityItem: {
     display: "flex",
     justifyContent: "space-between",
@@ -1538,24 +1453,20 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "16px",
     borderBottom: "1px solid #eee",
   },
-
   activityName: {
     fontSize: "13px",
     fontWeight: 900,
   },
-
   activityEmail: {
     fontSize: "11px",
     color: "#777",
     marginTop: "4px",
   },
-
   activityDate: {
     fontSize: "10px",
     color: "#999",
     marginTop: "5px",
   },
-
   message: {
     background: "#fff",
     border: "2px solid #111",
@@ -1564,7 +1475,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 900,
     borderRadius: "10px",
   },
-
   error: {
     background: "#fff",
     border: "2px solid #b00020",
@@ -1574,7 +1484,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 900,
     borderRadius: "10px",
   },
-
   retry: {
     display: "block",
     margin: "15px auto 0",
@@ -1586,7 +1495,6 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
     fontWeight: 900,
   },
-
   refresh: {
     width: "100%",
     padding: "18px",
@@ -1597,69 +1505,11 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 950,
     cursor: "pointer",
   },
-
   footer: {
     textAlign: "center",
     marginTop: "55px",
     color: "#888",
     fontSize: "10px",
     letterSpacing: "2px",
-  },
-
-  /* RESPONSIVE LAYOUTS */
-  "@media (max-width: 900px)": {
-    stats: {
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    },
-    engagementStats: {
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    },
-    charts: {
-      gridTemplateColumns: "1fr",
-    },
-  },
-
-  "@media (max-width: 560px)": {
-    page: {
-      padding: "20px 14px 40px",
-    },
-    intro: {
-      padding: "35px 0 28px",
-    },
-    heading: {
-      letterSpacing: "-2px",
-    },
-    stats: {
-      gridTemplateColumns: "1fr",
-      gap: "12px",
-      marginBottom: "38px",
-    },
-    statCard: {
-      minHeight: "145px",
-      padding: "22px",
-    },
-    reportingSection: {
-      padding: "20px 16px",
-      borderRadius: "10px",
-    },
-    engagementStats: {
-      gridTemplateColumns: "1fr",
-      gap: "10px",
-    },
-    engagementCard: {
-      minHeight: "auto",
-    },
-    periodButton: {
-      flex: 1,
-      minWidth: "0",
-      padding: "11px 12px",
-    },
-    chartCard: {
-      padding: "14px",
-    },
-    activityItem: {
-      alignItems: "flex-start",
-      flexDirection: "column",
-    },
   },
 };
