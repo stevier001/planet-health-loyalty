@@ -1,4 +1,6 @@
+
 "use client";
+
 import SpinWheelManagement from "./spin-wheel-management";
 import LoyaltyRewardsManagement from "./loyalty-rewards-management";
 import ReflexTapManagement from "./reflex-tap-management";
@@ -125,6 +127,7 @@ export default function OwnersDashboard() {
   const [period, setPeriod] = useState<Period>("weekly");
 
   const [totalStampsAwarded, setTotalStampsAwarded] = useState(0);
+  const [totalStampsUsed, setTotalStampsUsed] = useState(0);
   const [totalQrScans, setTotalQrScans] = useState(0);
 
   const [loading, setLoading] = useState(true);
@@ -195,6 +198,11 @@ export default function OwnersDashboard() {
 
       setTotalStampsAwarded(
         Number(result.totalStampsAwarded ?? 0)
+      );
+
+      // Lifetime stamps consumed, including reward redemptions.
+      setTotalStampsUsed(
+        Number(result.totalStampUses ?? 0)
       );
 
       setTotalQrScans(
@@ -540,6 +548,12 @@ export default function OwnersDashboard() {
               />
 
               <StatCard
+                label="LIFETIME STAMPS USED"
+                description="All stamps deducted from members' reward cards since the loyalty programme began, including stamps consumed when rewards are redeemed."
+                value={totalStampsUsed}
+              />
+
+              <StatCard
                 label="LIFETIME QR SCANS"
                 description="Successful customer QR scans recorded since the programme began. A scan is not necessarily an awarded stamp."
                 value={totalQrScans}
@@ -552,7 +566,7 @@ export default function OwnersDashboard() {
               />
 
               <StatCard
-                label="STAMPS AWARDED. LAST 30 DAYS"
+                label="STAMPS AWARDED — LAST 30 DAYS"
                 description="Stamps issued during the most recent 30-day reporting window, not stamps spent."
                 value={recentStamps}
               />
@@ -662,7 +676,8 @@ export default function OwnersDashboard() {
                 </p>
               )}
             </section>
-                        {/* WALLET ANALYTICS */}
+
+            {/* WALLET ANALYTICS */}
             <section style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>WALLET ANALYTICS</h2>
               <p style={styles.sectionExplanation}>
@@ -916,6 +931,7 @@ function StatCard({
     </div>
   );
 }
+
 // ACTIVITY BAR CHART
 function ActivityChart({
   title,
@@ -1089,6 +1105,7 @@ function ActivityChart({
     </div>
   );
 }
+
 const styles: Record<string, React.CSSProperties> = {
   page: {
     minHeight: "100vh",
