@@ -552,7 +552,7 @@ export default function OwnersDashboard() {
               />
 
               <StatCard
-                label="STAMPS AWARDED — LAST 30 DAYS"
+                label="STAMPS AWARDED. LAST 30 DAYS"
                 description="Stamps issued during the most recent 30-day reporting window, not stamps spent."
                 value={recentStamps}
               />
