@@ -475,6 +475,17 @@ export default function OwnersDashboard() {
     return styles.active;
   }
 
+  function scrollToSection(
+    event: React.MouseEvent<HTMLAnchorElement>,
+    sectionId: string
+  ) {
+    event.preventDefault();
+    document.getElementById(sectionId)?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
   return (
     <main style={styles.page}>
       <div style={styles.container}>
@@ -512,6 +523,20 @@ export default function OwnersDashboard() {
             Your live overview of the Planet Health loyalty programme.
           </p>
         </section>
+
+        <nav aria-label="Owners dashboard sections" style={styles.quickNav}>
+          <span style={styles.quickNavLabel}>JUMP TO</span>
+          <a href="#customer-engagement" onClick={(event) => scrollToSection(event, "customer-engagement")} style={styles.quickNavLink}>CUSTOMER ENGAGEMENT</a>
+          <a href="#wallet-analytics" onClick={(event) => scrollToSection(event, "wallet-analytics")} style={styles.quickNavLink}>WALLET ANALYTICS</a>
+          <a href="#staff-activity-history" onClick={(event) => scrollToSection(event, "staff-activity-history")} style={styles.quickNavLink}>STAFF ACTIVITY HISTORY</a>
+          <a href="#birthday-insights" onClick={(event) => scrollToSection(event, "birthday-insights")} style={styles.quickNavLink}>BIRTHDAY INSIGHTS</a>
+          <a href="#birthday-management" onClick={(event) => scrollToSection(event, "birthday-management")} style={styles.quickNavLink}>BIRTHDAY MANAGEMENT</a>
+          <a href="#visit-rewards-management" onClick={(event) => scrollToSection(event, "visit-rewards-management")} style={styles.quickNavLink}>VISIT REWARDS MANAGEMENT</a>
+          <a href="#staff-management" onClick={(event) => scrollToSection(event, "staff-management")} style={styles.quickNavLink}>STAFF MANAGEMENT</a>
+          <a href="#reflex-tap-challenge" onClick={(event) => scrollToSection(event, "reflex-tap-challenge")} style={styles.quickNavLink}>REFLEX TAP CHALLENGE</a>
+          <a href="#spin-the-wheel" onClick={(event) => scrollToSection(event, "spin-the-wheel")} style={styles.quickNavLink}>SPIN THE WHEEL</a>
+          <a href="#recent-loyalty-activity" onClick={(event) => scrollToSection(event, "recent-loyalty-activity")} style={styles.quickNavLink}>RECENT LOYALTY ACTIVITY</a>
+        </nav>
 
         {loading ? (
           <div style={styles.message}>
@@ -573,7 +598,7 @@ export default function OwnersDashboard() {
             </section>
 
             {/* CUSTOMER ENGAGEMENT REPORTING */}
-            <section style={styles.reportingSection}>
+            <section id="customer-engagement" style={styles.reportingSection}>
               <div style={styles.reportingHeader}>
                 <div>
                   <p style={styles.reportingEyebrow}>
@@ -678,7 +703,7 @@ export default function OwnersDashboard() {
             </section>
 
             {/* WALLET ANALYTICS */}
-            <section style={styles.sectionIntro}>
+            <section id="wallet-analytics" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>WALLET ANALYTICS</h2>
               <p style={styles.sectionExplanation}>
                 Shows customer wallet money: balances, money added and money spent.
@@ -688,7 +713,7 @@ export default function OwnersDashboard() {
             <WalletAnalytics customers={data.customers} />
 
             {/* STAFF ACTIVITY HISTORY */}
-            <section style={styles.sectionIntro}>
+            <section id="staff-activity-history" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>STAFF ACTIVITY HISTORY</h2>
               <p style={styles.sectionExplanation}>
                 An audit trail of actions performed by staff, including recorded customer visits.
@@ -698,7 +723,7 @@ export default function OwnersDashboard() {
             <StaffActivityHistory customers={data.customers} />
 
             {/* BIRTHDAY INSIGHTS */}
-            <section style={styles.sectionIntro}>
+            <section id="birthday-insights" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>BIRTHDAY INSIGHTS</h2>
               <p style={styles.sectionExplanation}>
                 Summarises birthday information for registered loyalty members to help you understand
@@ -708,7 +733,7 @@ export default function OwnersDashboard() {
             <BirthdayInsights customers={loyaltyCustomers} />
 
             {/* BIRTHDAY MANAGEMENT */}
-            <section style={styles.sectionIntro}>
+            <section id="birthday-management" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>BIRTHDAY MANAGEMENT</h2>
               <p style={styles.sectionExplanation}>
                 View and manage members' dates of birth. Changes made here update the customer
@@ -721,7 +746,7 @@ export default function OwnersDashboard() {
             />
 
             {/* LOYALTY & REWARDS MANAGEMENT */}
-            <section style={styles.sectionIntro}>
+            <section id="visit-rewards-management" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>LOYALTY &amp; REWARDS MANAGEMENT</h2>
               <p style={styles.sectionExplanation}>
                 Configure the loyalty rewards and the rules customers work towards.
@@ -734,7 +759,7 @@ export default function OwnersDashboard() {
             </div>
 
             {/* STAFF MANAGEMENT */}
-            <section style={styles.sectionIntro}>
+            <section id="staff-management" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>STAFF MANAGEMENT</h2>
               <p style={styles.sectionExplanation}>
                 Manage staff accounts and access to the Staff Portal. Staff activity history is
@@ -744,7 +769,7 @@ export default function OwnersDashboard() {
             <StaffManagement />
 
             {/* REFLEX TAP CHALLENGE */}
-            <section style={styles.sectionIntro}>
+            <section id="reflex-tap-challenge" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>REFLEX TAP CHALLENGE</h2>
               <p style={styles.sectionExplanation}>
                 Manage the customer Reflex Tap game and its available settings.
@@ -753,7 +778,7 @@ export default function OwnersDashboard() {
             <ReflexTapManagement />
 
             {/* SPIN THE WHEEL */}
-            <section style={styles.sectionIntro}>
+            <section id="spin-the-wheel" style={styles.sectionIntro}>
               <h2 style={styles.sectionTitle}>SPIN THE WHEEL</h2>
               <p style={styles.sectionExplanation}>
                 Manage the Spin the Wheel customer game and the prizes made available through it.
@@ -844,7 +869,7 @@ export default function OwnersDashboard() {
             </section>
 
             {/* RECENT ACTIVITY */}
-            <section style={styles.section}>
+            <section id="recent-loyalty-activity" style={styles.section}>
               <div style={styles.sectionHeader}>
                 <div>
                   <h2 style={styles.sectionTitle}>
@@ -1209,6 +1234,7 @@ const styles: Record<string, React.CSSProperties> = {
     maxWidth: "320px",
   },
   reportingSection: {
+    scrollMarginTop: "110px",
     background: "#fff",
     border: "2px solid #111",
     borderRadius: "14px",
@@ -1365,6 +1391,45 @@ const styles: Record<string, React.CSSProperties> = {
   sectionIntro: {
     marginTop: "34px",
     marginBottom: "12px",
+    scrollMarginTop: "110px",
+  },
+  quickNav: {
+    position: "sticky",
+    top: "8px",
+    zIndex: 50,
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    overflowX: "auto",
+    whiteSpace: "nowrap",
+    padding: "12px",
+    margin: "0 0 28px",
+    background: "#111",
+    border: "2px solid #111",
+    borderRadius: "10px",
+    boxShadow: "0 5px 18px rgba(0,0,0,0.12)",
+    WebkitOverflowScrolling: "touch",
+  },
+  quickNavLabel: {
+    flex: "0 0 auto",
+    color: "#B4FF00",
+    fontSize: "9px",
+    fontWeight: 950,
+    letterSpacing: "1px",
+    padding: "0 5px",
+  },
+  quickNavLink: {
+    flex: "0 0 auto",
+    display: "inline-block",
+    color: "#fff",
+    background: "#292929",
+    border: "1px solid #555",
+    borderRadius: "6px",
+    padding: "10px 12px",
+    fontSize: "9px",
+    fontWeight: 900,
+    letterSpacing: "0.5px",
+    textDecoration: "none",
   },
   sectionExplanation: {
     color: "#777",
